@@ -186,3 +186,9 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .chip { border: 1px solid var(--line); background: var(--surface); border-radius: 99px; padding: 4px 10px; font-size: 13px; font-weight: 500; }
 .chip.on { background: var(--brand-soft); border-color: #BFDABF; color: var(--brand-strong); font-weight: 600; }
 .code { font-family: var(--mono); font-size: 20px; font-weight: 700; letter-spacing: .08em; }
+
+/* Campo de senha com botão de olho */
+.pw { position: relative; display: block; }
+.pw input { padding-right: 44px; }
+.pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); border-radius: 8px; cursor: pointer; }
+.pw-eye:hover { color: var(--ink); }

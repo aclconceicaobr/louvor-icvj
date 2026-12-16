@@ -147,6 +147,8 @@
     users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
     left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', check: '<path d="M20 6 9 17l-5-5"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    eyeoff: '<path d="M2 12s3.6-7 10-7c2 0 3.8.7 5.3 1.7M22 12s-3.6 7-10 7c-2 0-3.8-.7-5.3-1.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
     edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
@@ -310,7 +312,7 @@
       <div class="brand"><img src="../icons/logo.png" alt=""><div><h1>Painel do louvor</h1><p>Ministério de Louvor ICVJ</p></div></div>
       <p>Entre com a mesma conta que você usa no app.</p>
       <div class="field"><label for="lg-email">E-mail</label><input id="lg-email" type="email" autocomplete="username" required></div>
-      <div class="field"><label for="lg-pw">Senha</label><input id="lg-pw" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="lg-pw">Senha</label><span class="pw"><input id="lg-pw" type="password" autocomplete="current-password" required><button type="button" class="pw-eye" data-act="pwEye" data-for="lg-pw" aria-label="Mostrar senha" aria-pressed="false">${ic('eye', 'sm')}</button></span></div>
       <button class="btn primary" type="submit">Entrar</button>
       <p style="font-size:13px">Ainda não tem conta? Crie pelo <a href="../">app</a> com o código do ministério.</p>
     </form></div>`;
@@ -766,6 +768,14 @@
   /* ---------------- Ações ---------------- */
   const A = {
     close: closeModal,
+    // Mostrar ou ocultar a senha (botão de olho no campo)
+    pwEye: (el) => {
+      const inp = document.getElementById(el.dataset.for); if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      el.setAttribute('aria-pressed', String(show)); el.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha');
+      el.innerHTML = ic(show ? 'eyeoff' : 'eye', 'sm'); inp.focus();
+    },
     logout: async () => { await sb.auth.signOut(); },
     month: (el) => { const d = Number(el.dataset.d); const n = new Date(); month = d ? new Date(month.getFullYear(), month.getMonth() + d, 1) : new Date(n.getFullYear(), n.getMonth(), 1); render(); },
     newEvent: () => eventForm(null),
