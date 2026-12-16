@@ -32,3 +32,7 @@ Rode `migrations/20261216_hierarquia.sql` no SQL Editor do Supabase. Ela cria `m
 - Demais membros: veem, confirmam a própria escala e marcam indisponibilidade.
 
 Depois, publique de novo a função `notificar` (ela passa a aceitar quem monta escala).
+
+## Cifra Club (dez/2026)
+
+Rode `migrations/20261216_cifraclub.sql` no SQL Editor do Supabase. Ela cria `songs.cifraclub_url` (o link da página da música no Cifra Club). Enquanto ela não roda, o app e o painel funcionam normalmente, só não guardam o link.

@@ -47,7 +47,9 @@
       // pode montar escala: administrador (líder) ou quem o administrador liberou
       sched: !!(meRow && (meRow.is_leader || meRow.can_schedule)),
       people: members.map((m) => ({ sched: !!m.can_schedule, id: m.id, name: m.name, ini: m.ini, photo: m.avatar_url || '', skills: m.skills || [], fem: m.fem, leader: m.is_leader })),
-      songs: songs.map((s) => ({ id: s.id, title: s.title, cat: s.cat, bpm: s.bpm, key: s.key, sig: s.sig, chart: s.chart, media: s.media_url || '', pref: prefOf(s.id) })),
+      songs: songs.map((s) => ({ id: s.id, title: s.title, cat: s.cat, bpm: s.bpm, key: s.key, sig: s.sig, chart: s.chart, media: s.media_url || '', cc: s.cifraclub_url || '', pref: prefOf(s.id) })),
+      // a coluna songs.cifraclub_url vem da atualização supabase/migrations/20261216_cifraclub.sql
+      ccReady: !songs.length || 'cifraclub_url' in songs[0],
       rep: reps.map((r) => ({ pid: r.member_id, songId: r.song_id, key: r.key, at: r.created_at })),
       events: evs,
       unavail: unav.map((u) => ({ id: u.id, pid: u.member_id, from: u.from_date, to: u.to_date, reason: u.reason, auto: u.event_id })),
@@ -191,12 +193,29 @@
   const FLAT_KEYS = ['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb'];
   const noteIdx = (n) => { const i = SH.indexOf(n); return i >= 0 ? i : FL.indexOf(n); };
   const shift = (n, st, flat) => { const i = noteIdx(n); return i < 0 ? n : (flat ? FL : SH)[(i + st + 120) % 12]; };
-  const CHORD = /^([A-G][#b]?)((?:m|maj|min|dim|aug|sus|add|[0-9]|\+|°|º|\(|\)|M)*)(?:\/([A-G][#b]?))?$/;
+  const CHORD = /^([A-G][#b]?)((?:m|maj|min|dim|aug|sus|add|[0-9]|\+|-|°|º|\(|\)|M|[#b/](?=[0-9]))*)(?:\/([A-G][#b]?))?$/;
   const isChord = (tok) => CHORD.test(tok);
   const trChord = (c, st, flat) => c.replace(CHORD, (m, r, q, b) => shift(r, st, flat) + q + (b ? '/' + shift(b, st, flat) : ''));
   const semis = (from, to) => (noteIdx(to) - noteIdx(from) + 12) % 12;
   const ALL_KEYS = SH.map((k, i) => (FLAT_KEYS.includes(FL[i]) ? FL[i] : k));
   const keyStep = (k, d) => { const n = (noteIdx(k) + d + 12) % 12; return FLAT_KEYS.includes(FL[n]) ? FL[n] : SH[n]; };
+  /* ---------------- Cifra Club ---------------- */
+  // O Cifra Club não tem API: guardamos só o link da página da música e abrimos lá, já no tom pedido.
+  // O site aceita #key=N no endereço, com N = tom contado em semitons a partir de Lá (A=0, Bb=1 … G#=11). Testado em dez/2026.
+  const ccClean = (u) => {
+    try {
+      const x = new URL(String(u || '').trim());
+      if (!/^https?:$/.test(x.protocol) || !/(^|\.)cifraclub\.com(\.br)?$/i.test(x.hostname) || x.pathname.length < 3) return null;
+      return 'https://' + x.hostname.replace(/^m\./, 'www.') + x.pathname;
+    } catch (e) { return null; }
+  };
+  const ccLink = (url, key) => {
+    const base = ccClean(url); if (!base) return '';
+    const r = String(key || '').match(/^([A-G][#b]?)/); const i = r ? noteIdx(r[1]) : -1;
+    return i < 0 ? base : base + '#key=' + ((i - 9 + 12) % 12);
+  };
+  const ccSearch = (title) => 'https://www.cifraclub.com.br/?q=' + encodeURIComponent(title);
+
 
   function transposeLine(line, st, flat) {
     let out = '';
@@ -228,7 +247,7 @@
     let key = null;
     const out = [];
     const SECT = /^(intro|introdução|verso|estrofe|primeira parte|segunda parte|terceira parte|pré[- ]?refrão|refrão|coro|ponte|final|solo|interlúdio|tag|outro)(\s*\d+)?\s*:?$/i;
-    String(text).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/\u00a0/g, ' ').split('\n').forEach((raw) => {
+    String(text).replace(/\r\n?/g, '\n').replace(/[\u200b\u200c\u200d\ufeff]/g, '').replace(/\t/g, '    ').replace(/\u00a0/g, ' ').split('\n').forEach((raw) => {
       let line = raw.replace(/\s+$/, '');
       const t = line.trim();
       const tom = t.match(/^tom:\s*([A-G][#b]?)/i);
@@ -268,6 +287,7 @@
   /* ---------------- Utilidades de UI ---------------- */
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const P = {
+    ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
     cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
     calx: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M10 13.5l4 4M14 13.5l-4 4"/>',
@@ -426,7 +446,9 @@
     }).join('');
     const reps = e.setlist.map((x, i) => {
       const s = song(x.songId);
-      return `<button class="row" data-go="#/cifra/${s.id}/${enc(x.key)}/${e.id}"><span class="num">${pad(i + 1)}</span><div class="grow"><div class="t">${esc(s.title)}</div><div class="s">Ministra: ${esc(person(x.lead) ? person(x.lead).name : '—')}</div></div><span class="key">Tom ${esc(x.key)}</span></button>`;
+      const row = `<span class="num">${pad(i + 1)}</span><div class="grow"><div class="t">${esc(s.title)}</div><div class="s">Ministra: ${esc(person(x.lead) ? person(x.lead).name : '—')}</div></div><span class="key">Tom ${esc(x.key)}</span>`;
+      if (!s.cc) return `<button class="row" data-go="#/cifra/${s.id}/${enc(x.key)}/${e.id}">${row}</button>`;
+      return `<div class="row"><button class="row-main" data-go="#/cifra/${s.id}/${enc(x.key)}/${e.id}">${row}</button><a class="iconbtn" href="${esc(ccLink(s.cc, x.key))}" target="_blank" rel="noopener" aria-label="Abrir “${esc(s.title)}” no Cifra Club em ${esc(x.key)}" title="Abrir no Cifra Club em ${esc(x.key)}">${ic('ext', 'sm')}</a></div>`;
     }).join('');
     const mine = myRole(e);
     return `
@@ -614,10 +636,15 @@
         <div class="stepper"><button data-go="#/cifra/${s.id}/${enc(keyStep(k, -1))}${e ? '/' + e.id : ''}" aria-label="Meio tom abaixo">${ic('minus', 'sm')}</button><b>${esc(k)}</b><button data-go="#/cifra/${s.id}/${enc(keyStep(k, 1))}${e ? '/' + e.id : ''}" aria-label="Meio tom acima">${ic('plus', 'sm')}</button></div></div>
         ${chips ? `<div class="chips">${chips}</div>` : ''}
         ${s.pref[S.meId] !== k && (sings(me()) || s.pref[S.meId]) ? `<button class="link" style="align-self:flex-start;color:var(--brand);font-weight:600;font-size:13px" data-act="myKey" data-song="${s.id}" data-k="${esc(k)}">${s.pref[S.meId] ? `Salvar ${esc(k)} como meu tom` : `Adicionar ao meu repertório em ${esc(k)}`}</button>` : ''}</div>
-      <div class="btn-row"><button class="btn primary" data-go="#/palco/${s.id}/${enc(k)}${e ? '/' + e.id : ''}">${ic('expand', 'sm')} Modo palco</button>${listenBtn(s, yt)}</div>
+      <div class="btn-row"><button class="btn primary" data-go="#/palco/${s.id}/${enc(k)}${e ? '/' + e.id : ''}">${ic('expand', 'sm')} Modo palco</button>${listenBtn(s, yt)}${ccBtn(s, k)}</div>
       <div class="card sheet-music">${renderChart(s.chart, s.key, k)}</div>
       <p class="fine">Letra e cifra ilustrativas, cadastradas como exemplo.</p>`;
   };
+
+  // Abre a música no Cifra Club já no tom escolhido; sem link salvo, abre a busca de lá pelo nome
+  const ccBtn = (s, k) => s.cc
+    ? `<a class="btn ghost" href="${esc(ccLink(s.cc, k))}" target="_blank" rel="noopener" title="Abrir no Cifra Club em ${esc(k)}">${ic('ext', 'sm')} Cifra Club</a>`
+    : `<a class="btn ghost" href="${esc(ccSearch(s.title))}" target="_blank" rel="noopener" title="Procurar no Cifra Club">${ic('search', 'sm')} Cifra Club</a>`;
 
   const listenBtn = (s, yt) => {
     const m = mediaEmbed(s.media);
@@ -642,6 +669,7 @@
     const sizes = [18, 22, 27, 33];
     return `<div class="stage-wrap ${prefs.light ? 'light' : ''}" id="stage">
       <div class="head"><div class="grow"><small>${e && idx >= 0 ? `${idx + 1} DE ${e.setlist.length} • ` : ''}TOM ${esc(k)}</small><h1>${esc(s.title)}</h1></div>
+        ${s.cc ? `<a class="stage-btn" href="${esc(ccLink(s.cc, k))}" target="_blank" rel="noopener" aria-label="Abrir no Cifra Club em ${esc(k)}">${ic('ext', 'sm')}</a>` : ''}
         <button class="stage-btn" data-act="stageSize" aria-label="Tamanho da letra">${ic('type', 'sm')}</button>
         <button class="stage-btn" data-act="stageLight" aria-label="Alternar claro e escuro">${ic('sun', 'sm')}</button>
         <button class="stage-btn" data-go="#/cifra/${s.id}/${enc(k)}${e ? '/' + e.id : ''}" aria-label="Fechar modo palco">${ic('x', 'sm')}</button></div>
@@ -1203,8 +1231,9 @@
       <div class="grid2"><div class="field"><label for="ns-bpm">BPM</label><input id="ns-bpm" type="number" inputmode="numeric" min="20" max="300" value="${s ? s.bpm : 80}"></div>
         <div class="field"><label for="ns-sig">Compasso</label><select id="ns-sig">${['4/4', '3/4', '6/8', '2/4'].map((x) => `<option ${s && s.sig === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
       <div class="field"><label for="ns-media">Link para ouvir (YouTube, Spotify ou MP3)</label><input id="ns-media" type="url" inputmode="url" value="${s ? esc(s.media) : ''}" placeholder="https://youtu.be/…" autocomplete="off"></div>
-      <div class="chart-help"><span><b>Cifra automática:</b> procure a música, copie a cifra do site e cole aqui. O app organiza o texto e já reconhece o tom.</span>
-        <div class="btn-row"><button type="button" class="btn ghost" id="ns-find">${ic('search', 'sm')} Procurar cifra</button><button type="button" class="btn ghost" id="ns-paste">${ic('copy', 'sm')} Colar cifra</button></div></div>
+      <div class="chart-help"><span><b>Cifra Club:</b> procure a música lá, escolha a versão e cole aqui o link da página. Depois é só copiar a cifra e colar abaixo: o app organiza o texto e reconhece o tom.</span>
+        <div class="btn-row"><button type="button" class="btn ghost" id="ns-find">${ic('search', 'sm')} Procurar no Cifra Club</button><button type="button" class="btn ghost" id="ns-paste">${ic('copy', 'sm')} Colar cifra</button></div></div>
+      <div class="field"><label for="ns-cc">Link do Cifra Club</label><input id="ns-cc" type="url" inputmode="url" value="${s ? esc(s.cc) : ''}" placeholder="https://www.cifraclub.com.br/artista/musica/" autocomplete="off">${S.ccReady ? '' : '<div class="s" style="font-size:12px;color:var(--muted);margin-top:4px">Para guardar este link, o administrador precisa rodar a atualização do banco (cifraclub.sql).</div>'}</div>
       <div class="field"><label for="ns-chart">Cifra (acordes na linha de cima da letra; seções entre colchetes, ex.: [Refrão])</label><textarea id="ns-chart" rows="10" spellcheck="false" placeholder="[Verso 1]&#10;G        D&#10;Primeira linha da letra">${s ? esc(s.chart) : ''}</textarea></div>
       <button class="btn primary block" id="ns-ok">${s ? 'Salvar alterações' : 'Adicionar ao repertório'}</button>`, (sh) => {
       const ta = sh.querySelector('#ns-chart'), keySel = sh.querySelector('#ns-key');
@@ -1230,7 +1259,7 @@
       sh.querySelector('#ns-find').addEventListener('click', () => {
         const t = sh.querySelector('#ns-title').value.trim();
         if (!t) { toast('Escreva o nome da música primeiro.'); sh.querySelector('#ns-title').focus(); return; }
-        window.open('https://www.google.com/search?q=' + encodeURIComponent('cifra ' + t + ' site:cifraclub.com.br'), '_blank', 'noopener');
+        window.open(ccSearch(t), '_blank', 'noopener');
       });
       sh.querySelector('#ns-paste').addEventListener('click', async () => {
         try { const txt = await navigator.clipboard.readText(); if (!txt.trim()) throw new Error(); tidy(txt); }
@@ -1242,7 +1271,10 @@
         const bpm = Math.min(300, Math.max(20, Number(sh.querySelector('#ns-bpm').value) || 80));
         const media = sh.querySelector('#ns-media').value.trim();
         if (media && !/^https?:\/\/\S+$/.test(media)) { toast('O link para ouvir precisa começar com https://'); return; }
+        const ccRaw = sh.querySelector('#ns-cc').value.trim(), cc = ccClean(ccRaw);
+        if (ccRaw && !cc) { toast('O link do Cifra Club precisa ser de uma página do cifraclub.com.br.'); return; }
         const data = { title, cat: sh.querySelector('#ns-cat').value, key: sh.querySelector('#ns-key').value, bpm, sig: sh.querySelector('#ns-sig').value, chart: sh.querySelector('#ns-chart').value, media_url: media || null };
+        if (S.ccReady) data.cifraclub_url = cc;
         ev.currentTarget.disabled = true;
         try {
           const r = s ? await must(sb.from('songs').update(data).eq('id', s.id).select('id').single()) : await must(sb.from('songs').insert(data).select('id').single());
