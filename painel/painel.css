@@ -168,9 +168,9 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .setlist select { min-height: 32px; padding: 4px 6px; }
 
 /* Modal */
-.backdrop { position: fixed; inset: 0; background: rgba(10, 18, 10, .45); display: grid; place-items: center; padding: 24px; z-index: 50; }
-.modal { background: var(--surface); border-radius: 18px; width: 100%; max-width: 560px; max-height: calc(100vh - 48px); display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0, 0, 0, .25); }
-.modal.wide { max-width: 1080px; }
+.backdrop { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(10, 18, 10, .45); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 1000; overflow-y: auto; }
+.modal { position: relative; z-index: 1001; flex: 0 0 auto; background: var(--surface); border-radius: 18px; width: 560px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); margin: auto; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0, 0, 0, .25); }
+.modal.wide { width: 1080px; }
 .modal .mh { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .modal .mh h2 { margin: 0; font-size: 17px; flex: 1; }
 .modal .mb { padding: 18px 20px; overflow: auto; display: grid; gap: 14px; }
@@ -195,7 +195,6 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .pw-eye:hover { color: var(--ink); }
 
 /* Navegação por mês e cartões de culto */
-.side .quick { margin: 0 4px 12px; }
 .crumbs { display: flex; align-items: center; gap: 8px; margin-bottom: -8px; }
 .crumbs > a:first-child { color: var(--muted); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
 .crumbs > a:first-child:hover { color: var(--brand); }
