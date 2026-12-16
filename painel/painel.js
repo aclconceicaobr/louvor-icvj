@@ -476,8 +476,10 @@
     const e = event(id);
     if (!e) return `<div class="head"><div class="grow"><h1>Culto não encontrado</h1></div></div><a class="btn" href="#/escalas">Voltar para escalas</a>`;
     const st = stats(e);
-    const leadPool = S.people.filter((p) => p.skills.includes('ministro') || p.skills.includes('vocal'));
-    const pool = leadPool.length ? leadPool : S.people;
+    // Quem ministra: só quem está escalado na voz deste culto (Ministro(a) e backing vocals)
+    const voz = ['ministro', 'bv1', 'bv2'].map((k) => e.team[k].pid).filter((x, i, a) => x && a.indexOf(x) === i).map(person).filter(Boolean);
+    const pool = voz.length ? voz : S.people.filter((p) => p.skills.includes('ministro'));
+    const leadOpts = (cur) => { const l = pool.slice(); if (cur && !l.some((p) => p.id === cur) && person(cur)) l.push(person(cur)); return l; };
     const songsSorted = S.songs.slice().sort((a, b) => a.title.localeCompare(b.title, 'pt'));
     const unav = S.people.filter((p) => unavailOf(p.id, e.date));
     const idx = S.events.indexOf(e), prev = S.events[idx - 1], next = S.events[idx + 1];
@@ -496,12 +498,12 @@
           <div class="cb" style="display:grid;gap:12px">
             ${e.setlist.length ? `<div class="setlist">${e.setlist.map((x, i) => { const s = song(x.songId); return `<div class="it"><span class="n">${i + 1}</span><div><b>${s ? esc(s.title) : '<span class="muted">Música removida</span>'}</b><div class="muted" style="font-size:12px">${s ? esc(s.cat) : ''}</div></div>
               <select data-setkey="${i}" data-ev="${e.id}" aria-label="Tom">${ALL_KEYS.map((k) => `<option ${k === x.key ? 'selected' : ''}>${k}</option>`).join('')}</select>
-              <select data-setlead="${i}" data-ev="${e.id}" aria-label="Quem ministra">${pool.map((p) => `<option value="${p.id}" ${p.id === x.lead ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+              <select data-setlead="${i}" data-ev="${e.id}" aria-label="Quem ministra" title="Quem ministra esta música">${leadOpts(x.lead).map((p) => `<option value="${p.id}" ${p.id === x.lead ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
               <div style="display:flex;gap:2px"><button class="btn icon" data-act="setMove" data-ev="${e.id}" data-i="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Subir">↑</button><button class="btn icon" data-act="setMove" data-ev="${e.id}" data-i="${i}" data-d="1" ${i < e.setlist.length - 1 ? '' : 'disabled'} aria-label="Descer">↓</button><button class="btn icon danger" data-act="setRm" data-ev="${e.id}" data-i="${i}" aria-label="Tirar">${ic('x', 'sm')}</button></div></div>`; }).join('')}</div>` : '<div class="muted">Nenhuma música ainda.</div>'}
-            ${S.songs.length ? `<div class="setlist"><div class="it" style="background:none;padding:0;grid-template-columns:2fr 80px 1.3fr auto">
-              <select id="sa-song"><option value="">Escolha uma música…</option>${songsSorted.map((s) => `<option value="${s.id}">${esc(s.title)} (${esc(s.key)})</option>`).join('')}</select>
-              <select id="sa-key" aria-label="Tom">${ALL_KEYS.map((k) => `<option>${k}</option>`).join('')}</select>
-              <select id="sa-lead" aria-label="Quem ministra">${pool.map((p) => `<option value="${p.id}" ${p.id === (e.team.ministro.pid || '') ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+            ${S.songs.length ? `<div class="setlist">${voz.length ? '' : '<div class="note warn">Ninguém escalado como Ministro(a) ou Backing vocal neste culto ainda. Escale ao lado para a lista de quem ministra ficar certa.</div>'}<div class="it sa-add" style="background:none;padding:0;grid-template-columns:2fr 80px 1.3fr auto;align-items:end">
+              <label class="sa-f"><span>Música</span><select id="sa-song"><option value="">Escolha uma música…</option>${songsSorted.map((s) => `<option value="${s.id}">${esc(s.title)} (${esc(s.key)})</option>`).join('')}</select>
+              </label><label class="sa-f"><span>Tom</span><select id="sa-key">${ALL_KEYS.map((k) => `<option>${k}</option>`).join('')}</select></label>
+              <label class="sa-f"><span>Quem ministra</span><select id="sa-lead" ${pool.length ? '' : 'disabled'}>${pool.map((p) => `<option value="${p.id}" ${p.id === (e.team.ministro.pid || '') ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
               <button class="btn primary" data-act="setAdd" data-ev="${e.id}">${ic('plus', 'sm')} Adicionar</button></div></div>` : '<div class="note">Cadastre músicas na aba Músicas para montar o repertório.</div>'}
           </div>
         </div>

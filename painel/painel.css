@@ -287,3 +287,5 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .t.songs tr.clickable:hover td.go { color: var(--brand-strong); }
 .t.songs tr.clickable:hover td.go svg { opacity: 1; }
 @media (hover: none) { .t.songs td.go svg { opacity: .6; } }
+.sa-f { display: grid; gap: 4px; min-width: 0; }
+.sa-f span { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
