@@ -33,7 +33,7 @@
   let canSched = false;   // administrador ou quem pode montar escala
   let inviteCode = null;
   let month = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
-  let songQ = '', songCat = '', songSort = 'title';
+  let songQ = '', songCat = '', songFlt = '', songSort = 'title';
   let dirty = false;      // chegou mudança enquanto a pessoa editava algo
 
   /* ---------------- Datas ---------------- */
@@ -147,7 +147,7 @@
     mega: '<path d="M3 10v4a1 1 0 0 0 1 1h3l8 5V4L7 9H4a1 1 0 0 0-1 1z"/><path d="M19 9a4 4 0 0 1 0 6"/>',
     users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
     left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
-    plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', check: '<path d="M20 6 9 17l-5-5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', check: '<path d="M20 6 9 17l-5-5"/>', play: '<path d="M7 5v14l11-7z"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeoff: '<path d="M2 12s3.6-7 10-7c2 0 3.8.7 5.3 1.7M22 12s-3.6 7-10 7c-2 0-3.8-.7-5.3-1.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
@@ -630,32 +630,46 @@
   /* ---------------- Músicas ---------------- */
   function viewMusicas() {
     const q = norm(songQ);
-    let list = S.songs.filter((s) => (!q || norm(s.title).includes(q)) && (!songCat || (songCat === '__sem' ? !s.chart.trim() : songCat === '__ouvir' ? !s.media : s.cat === songCat)));
+    const flt = {
+      '': ['Todas', () => true],
+      sem: ['Sem cifra', (s) => !s.chart.trim()],
+      ouvir: ['Sem link para ouvir', (s) => !s.media],
+      nunca: ['Nunca tocadas', (s) => !playCount(s.id)],
+    };
+    const inCat = (s) => !songCat || s.cat === songCat;
+    let list = S.songs.filter((s) => (!q || norm(s.title).includes(q)) && inCat(s) && flt[songFlt][1](s));
     const lp = {}; list.forEach((s) => { lp[s.id] = lastPlayed(s.id); });
     if (songSort === 'most') list.sort((a, b) => playCount(b.id) - playCount(a.id) || a.title.localeCompare(b.title, 'pt'));
     else if (songSort === 'last') list.sort((a, b) => (lp[a.id] || '').localeCompare(lp[b.id] || '') || a.title.localeCompare(b.title, 'pt'));
     else if (songSort === 'key') list.sort((a, b) => noteIdx(a.key) - noteIdx(b.key) || a.title.localeCompare(b.title, 'pt'));
     else list.sort((a, b) => a.title.localeCompare(b.title, 'pt'));
     const singers = (sid) => S.rep.filter((r) => r.songId === sid).map((r) => person(r.pid)).filter(Boolean);
-    return `<div class="head"><div class="grow"><h1>Músicas</h1><div class="sub">${S.songs.length} música${S.songs.length === 1 ? '' : 's'} no repertório do ministério</div></div>
+    const showWho = S.rep.length > 0;
+    const chips = Object.entries(flt).map(([k, [l, f]]) => {
+      const n = S.songs.filter((s) => inCat(s) && f(s)).length;
+      const warn = k && n;
+      return `<button class="fchip ${songFlt === k ? 'on' : ''} ${warn ? 'warn' : ''}" data-act="songFlt" data-v="${k}"><b>${n}</b> ${l}</button>`;
+    }).join('');
+    return `<div class="head"><div class="grow"><h1>Músicas</h1><div class="sub">${S.songs.length} música${S.songs.length === 1 ? '' : 's'} no repertório do ministério. Clique numa música para editar, ver a cifra ou remover.</div></div>
       <div class="actions"><button class="btn" data-act="importSongs">${ic('upload', 'sm')} Importar planilha</button><button class="btn primary" data-act="newSong">${ic('plus', 'sm')} Nova música</button></div></div>
+      <div class="fchips" role="group" aria-label="Mostrar">${chips}</div>
       <div class="toolbar">
         <input type="search" id="song-q" placeholder="Buscar pelo nome…" value="${esc(songQ)}" aria-label="Buscar música">
-        <select id="song-cat" aria-label="Filtrar"><option value="">Todas</option>${cats().map((c) => `<option ${c === songCat ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__sem" ${songCat === '__sem' ? 'selected' : ''}>Sem cifra</option><option value="__ouvir" ${songCat === '__ouvir' ? 'selected' : ''}>Sem link para ouvir</option></select>
-        <select id="song-sort" aria-label="Ordenar"><option value="title" ${songSort === 'title' ? 'selected' : ''}>Ordem alfabética</option><option value="most" ${songSort === 'most' ? 'selected' : ''}>Mais tocadas</option><option value="last" ${songSort === 'last' ? 'selected' : ''}>Há mais tempo sem tocar</option><option value="key" ${songSort === 'key' ? 'selected' : ''}>Por tom</option></select>
-        <span class="muted">${list.length} de ${S.songs.length}</span>
+        <label class="lsel"><span>Categoria</span><select id="song-cat"><option value="">Todas as categorias</option>${cats().map((c) => `<option ${c === songCat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+        <label class="lsel"><span>Ordenar</span><select id="song-sort"><option value="title" ${songSort === 'title' ? 'selected' : ''}>Ordem alfabética</option><option value="most" ${songSort === 'most' ? 'selected' : ''}>Mais tocadas</option><option value="last" ${songSort === 'last' ? 'selected' : ''}>Há mais tempo sem tocar</option><option value="key" ${songSort === 'key' ? 'selected' : ''}>Por tom</option></select></label>
+        <span class="muted">${list.length === S.songs.length ? '' : `Mostrando ${list.length} de ${S.songs.length}`}</span>
       </div>
       <div class="card tscroll">
-        ${list.length ? `<table class="t"><thead><tr><th>Título</th><th>Categoria</th><th>Tom</th><th class="num">BPM</th><th>Cifra</th><th>Ouvir</th><th>Quem canta</th><th class="num">Vezes tocada</th><th>Última vez</th><th></th></tr></thead><tbody>
-        ${list.map((s) => { const who = singers(s.id); return `<tr class="clickable" data-act="editSong" data-song="${s.id}">
-          <td class="cell-title">${esc(s.title)}</td><td class="muted">${esc(s.cat)}</td><td><b>${esc(s.key)}</b></td><td class="num muted">${s.bpm || ''}</td>
-          <td>${s.chart.trim() ? '<span class="pill ok">Tem</span>' : '<span class="pill warn">Falta</span>'}</td>
-          <td>${s.media ? `<a href="${esc(s.media)}" target="_blank" rel="noopener" data-stop>Link</a>` : '<span class="muted">—</span>'}</td>
-          <td class="muted">${who.length ? esc(who.slice(0, 3).map((p) => first(p) + (repKey(p.id, s.id) ? ` (${repKey(p.id, s.id)})` : '')).join(', ')) + (who.length > 3 ? ` +${who.length - 3}` : '') : '—'}</td>
-          <td class="num">${playCount(s.id) ? `<b>${playCount(s.id)}×</b>` : '<span class="muted">0</span>'}</td>
-          <td class="muted">${lp[s.id] ? fmtShort(lp[s.id]) : 'Nunca'}</td>
-          <td>${isLeader ? `<button class="btn icon danger" data-act="delSong" data-song="${s.id}" aria-label="Remover ${esc(s.title)}">${ic('trash', 'sm')}</button>` : ''}</td></tr>`; }).join('')}
-        </tbody></table>` : `<div class="empty">${S.songs.length ? 'Nenhuma música encontrada.' : 'Nenhuma música ainda. Cadastre uma por uma ou importe uma lista de uma planilha.'}</div>`}
+        ${list.length ? `<table class="t songs"><thead><tr><th>Música</th><th>Tom</th><th class="num">BPM</th><th>Cifra</th><th>Ouvir</th>${showWho ? '<th>No repertório de</th>' : ''}<th>Tocada</th><th></th></tr></thead><tbody>
+        ${list.map((s) => { const who = singers(s.id), n = playCount(s.id); return `<tr class="clickable" data-act="editSong" data-song="${s.id}" title="Clique para editar">
+          <td><div class="cell-title">${esc(s.title)}</div><div class="muted sm">${esc(s.cat)}</div></td>
+          <td><span class="keyb">${esc(s.key)}</span></td><td class="num muted">${s.bpm || ''}</td>
+          <td>${s.chart.trim() ? `<span class="pill ok">${ic('check', 'sm')} Tem</span>` : '<span class="pill warn">Falta</span>'}</td>
+          <td>${s.media ? `<a class="pill link" href="${esc(s.media)}" target="_blank" rel="noopener" data-stop>${ic('play', 'sm')} Ouvir</a>` : '<span class="muted">—</span>'}</td>
+          ${showWho ? `<td>${who.length ? `<div class="whos">${who.slice(0, 4).map((p) => `<span class="who" title="${esc(p.name)}${repKey(p.id, s.id) ? ' · tom ' + esc(repKey(p.id, s.id)) : ''}">${esc(first(p))}${repKey(p.id, s.id) ? ` <small>${esc(repKey(p.id, s.id))}</small>` : ''}</span>`).join('')}${who.length > 4 ? `<span class="muted">+${who.length - 4}</span>` : ''}</div>` : '<span class="muted">—</span>'}</td>` : ''}
+          <td>${n ? `<b>${n}×</b> <span class="muted">· última ${fmtShort(lp[s.id])}</span>` : '<span class="muted">Nunca tocada</span>'}</td>
+          <td class="go">${ic('edit', 'sm')}</td></tr>`; }).join('')}
+        </tbody></table>` : `<div class="empty">${S.songs.length ? `Nenhuma música encontrada${songFlt || songCat || q ? '. <button class="btn link" data-act="songClear">Limpar filtros</button>' : '.'}` : 'Nenhuma música ainda. Cadastre uma por uma ou importe uma lista de uma planilha.'}</div>`}
       </div>`;
   }
 
@@ -1181,6 +1195,8 @@
       const skills = p.skills.includes(k) ? p.skills.filter((x) => x !== k) : p.skills.concat(k);
       act(() => must(sb.from('members').update({ skills }).eq('id', p.id)));
     },
+    songFlt: (el) => { songFlt = el.dataset.v; render(); },
+    songClear: () => { songFlt = ''; songCat = ''; songQ = ''; render(); },
     perm: (el) => {
       const p = person(el.dataset.id), v = el.dataset.v;
       const cur = p.leader ? 'admin' : p.sched ? 'sched' : 'membro';

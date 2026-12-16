@@ -262,3 +262,28 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .seg.perm button:disabled { cursor: default; }
 .seg.perm button.on { background: var(--brand); color: #fff; }
 .pfoot { display: flex; gap: 8px; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 12px; }
+
+/* Músicas */
+.fchips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.fchip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; color: var(--ink); cursor: pointer; }
+.fchip b { font-size: 13px; }
+.fchip:hover { border-color: #BFDABF; }
+.fchip.warn b { color: var(--warn); }
+.fchip.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.fchip.on b { color: #fff; }
+.lsel { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.t.songs td { vertical-align: middle; }
+.t.songs .muted.sm { font-size: 12px; margin-top: 2px; }
+.keyb { display: inline-grid; place-items: center; min-width: 30px; height: 26px; padding: 0 6px; border-radius: 8px; background: var(--brand-soft); color: var(--brand-strong); font-weight: 700; font-size: 13px; }
+.pill.link { background: var(--surface); border: 1px solid var(--line); color: var(--brand-strong); text-decoration: none; }
+.pill.link:hover { border-color: var(--brand); }
+.pill svg { width: 12px; height: 12px; }
+.whos { display: flex; flex-wrap: wrap; gap: 4px; }
+.who { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); white-space: nowrap; }
+.who small { color: var(--brand-strong); font-weight: 700; }
+.t.songs td.go { width: 36px; color: var(--muted); }
+.t.songs td.go svg { opacity: 0; transition: opacity .12s; }
+.t.songs tr.clickable:hover td { background: var(--brand-soft); }
+.t.songs tr.clickable:hover td.go { color: var(--brand-strong); }
+.t.songs tr.clickable:hover td.go svg { opacity: 1; }
+@media (hover: none) { .t.songs td.go svg { opacity: .6; } }
