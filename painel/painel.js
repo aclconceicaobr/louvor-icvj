@@ -25,7 +25,7 @@
   const CFG = window.LOUVOR_CONFIG;
   const sb = window.supabase.createClient(CFG.url, CFG.key);
   const $root = document.getElementById('root');
-  const $modal = document.getElementById('modal-root');
+  const $modal = document.getElementById('pn-camada');
 
   let session = null;
   let S = null;            // espelho do banco
@@ -502,11 +502,11 @@
 
   /* ---------------- Janelas (modais) ---------------- */
   function modal(title, body, foot, opts = {}) {
-    $modal.innerHTML = `<div class="backdrop"><div class="modal ${opts.wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-      <div class="mh"><h2>${esc(title)}</h2><button class="btn icon" data-act="close" aria-label="Fechar">${ic('x')}</button></div>
-      <div class="mb">${body}</div>${foot ? `<div class="mf">${foot}</div>` : ''}</div></div>`;
-    const m = $modal.querySelector('.modal');
-    $modal.querySelector('.backdrop').addEventListener('mousedown', (ev) => { if (ev.target === ev.currentTarget) closeModal(); });
+    $modal.innerHTML = `<div class="pfundo"><div class="pjanela ${opts.wide ? 'larga' : ''}" role="group" aria-label="${esc(title)}">
+      <div class="pj-cab"><h2>${esc(title)}</h2><button class="btn icon" data-act="close" aria-label="Fechar">${ic('x')}</button></div>
+      <div class="pj-corpo">${body}</div>${foot ? `<div class="pj-rodape">${foot}</div>` : ''}</div></div>`;
+    const m = $modal.querySelector('.pjanela');
+    $modal.querySelector('.pfundo').addEventListener('mousedown', (ev) => { if (ev.target === ev.currentTarget) closeModal(); });
     const f = m.querySelector('input:not([type=checkbox]), textarea, select'); if (f && !opts.noFocus) f.focus();
     return m;
   }
@@ -516,7 +516,7 @@
     const extra = err && [err.details, err.hint, err.code ? 'código ' + err.code : ''].filter(Boolean).join(' · ');
     console.error('Painel:', err);
     toast(msg);
-    const mb = $modal.querySelector('.mb'); if (!mb) return;
+    const mb = $modal.querySelector('.pj-corpo'); if (!mb) return;
     let box = mb.querySelector('.merr');
     if (!box) { box = document.createElement('div'); box.className = 'note bad merr'; box.setAttribute('role', 'alert'); mb.prepend(box); }
     box.innerHTML = `<b>Não deu certo:</b> ${esc(msg)}${extra && extra !== msg ? `<div style="font-size:12px;margin-top:4px;opacity:.85">${esc(extra)}</div>` : ''}`;
