@@ -386,7 +386,7 @@
     const evs = S.events.filter((e) => e.date.slice(0, 7) === ym);
     const drafts = evs.filter((e) => !e.published && e.date >= todayISO());
     return `<div class="head"><div class="grow"><h1>Escalas</h1><div class="sub">Escolha as pessoas direto na grade. Cada mudança é salva na hora.</div></div>
-      <div class="actions"><button class="btn" data-act="bulkEvents">${ic('cal', 'sm')} Criar vários cultos</button><button class="btn primary" data-act="newEvent">${ic('plus', 'sm')} Novo culto</button></div></div>
+      <div class="actions"><button class="btn" data-act="importEscalas">${ic('upload', 'sm')} Importar planilha</button><button class="btn" data-act="bulkEvents">${ic('cal', 'sm')} Criar vários cultos</button><button class="btn primary" data-act="newEvent">${ic('plus', 'sm')} Novo culto</button></div></div>
       <div class="toolbar">
         <button class="btn icon" data-act="month" data-d="-1" aria-label="Mês anterior">${ic('left')}</button>
         <b style="min-width:150px;text-align:center;font-size:16px">${MOL[month.getMonth()]} ${month.getFullYear()}</b>
@@ -570,7 +570,7 @@
     else list.sort((a, b) => a.title.localeCompare(b.title, 'pt'));
     const singers = (sid) => S.rep.filter((r) => r.songId === sid).map((r) => person(r.pid)).filter(Boolean);
     return `<div class="head"><div class="grow"><h1>Músicas</h1><div class="sub">${S.songs.length} música${S.songs.length === 1 ? '' : 's'} no repertório do ministério</div></div>
-      <div class="actions"><button class="btn" data-act="importSongs">${ic('upload', 'sm')} Importar lista</button><button class="btn primary" data-act="newSong">${ic('plus', 'sm')} Nova música</button></div></div>
+      <div class="actions"><button class="btn" data-act="importSongs">${ic('upload', 'sm')} Importar planilha</button><button class="btn primary" data-act="newSong">${ic('plus', 'sm')} Nova música</button></div></div>
       <div class="toolbar">
         <input type="search" id="song-q" placeholder="Buscar pelo nome…" value="${esc(songQ)}" aria-label="Buscar música">
         <select id="song-cat" aria-label="Filtrar"><option value="">Todas</option>${cats().map((c) => `<option ${c === songCat ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__sem" ${songCat === '__sem' ? 'selected' : ''}>Sem cifra</option><option value="__ouvir" ${songCat === '__ouvir' ? 'selected' : ''}>Sem link para ouvir</option></select>
@@ -645,11 +645,13 @@
     const ok2 = m.querySelector('#sf-ok2'); if (ok2) ok2.addEventListener('click', (ev) => save(ev.currentTarget, true));
   }
 
-  // Importar uma lista de músicas copiada de uma planilha (Excel, Google Planilhas) ou de um arquivo CSV
-  function parseSongList(text) {
-    const lines = String(text).replace(/\r\n?/g, '\n').split('\n').filter((l) => l.trim());
+  /* ---------------- Planilhas: Excel (.xlsx), CSV ou linhas coladas ---------------- */
+  // Texto colado de planilha (tabulação) ou CSV (vírgula ou ponto e vírgula) -> linhas e colunas
+  function textToRows(text) {
+    const lines = String(text).replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n').filter((l) => l.trim());
     if (!lines.length) return [];
-    const sep = lines[0].includes('\t') ? '\t' : (lines[0].split(';').length > lines[0].split(',').length ? ';' : ',');
+    const probe = lines.find((l) => /[\t;,]/.test(l)) || lines[0];
+    const sep = lines.some((l) => l.includes('\t')) ? '\t' : (probe.split(';').length > probe.split(',').length ? ';' : ',');
     const split = (l) => {
       if (sep === '\t') return l.split('\t');
       const out = []; let cur = '', q = false;
@@ -660,7 +662,107 @@
       }
       out.push(cur); return out;
     };
-    let rows = lines.map((l) => split(l).map((c) => c.trim()));
+    return lines.map((l) => split(l).map((c) => c.trim()));
+  }
+  // Leitor de .xlsx sem biblioteca: o arquivo é um zip com XML dentro (primeira aba da planilha)
+  async function readXlsx(buf) {
+    const dv = new DataView(buf), u8 = new Uint8Array(buf);
+    let eocd = -1;
+    for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('Arquivo de Excel inválido. Salve como .xlsx e tente de novo.');
+    const files = {};
+    let p = dv.getUint32(eocd + 16, true);
+    const n = dv.getUint16(eocd + 10, true), dec = new TextDecoder();
+    for (let k = 0; k < n && dv.getUint32(p, true) === 0x02014b50; k++) {
+      const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true);
+      const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+      files[dec.decode(u8.subarray(p + 46, p + 46 + nl))] = { method, size, off };
+      p += 46 + nl + xl + cl;
+    }
+    const read = async (name) => {
+      const f = files[name]; if (!f) return null;
+      const start = f.off + 30 + dv.getUint16(f.off + 26, true) + dv.getUint16(f.off + 28, true);
+      const data = u8.subarray(start, start + f.size);
+      if (f.method === 0) return dec.decode(data);
+      if (!window.DecompressionStream) throw new Error('Este navegador não abre .xlsx. Use o Chrome atualizado ou salve como CSV.');
+      const out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+      return dec.decode(out);
+    };
+    const xml = (t) => new DOMParser().parseFromString(t, 'application/xml');
+    const tags = (node, t) => Array.from(node.getElementsByTagNameNS('*', t));
+    // primeira aba, na ordem do arquivo
+    let sheetPath = 'xl/worksheets/sheet1.xml';
+    const wb = await read('xl/workbook.xml'), rels = await read('xl/_rels/workbook.xml.rels');
+    if (wb && rels) {
+      const first = tags(xml(wb), 'sheet')[0];
+      const rid = first && (first.getAttribute('r:id') || first.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
+      const rel = tags(xml(rels), 'Relationship').find((r) => r.getAttribute('Id') === rid);
+      if (rel) { const t = rel.getAttribute('Target').replace(/^\//, ''); sheetPath = t.startsWith('xl/') ? t : 'xl/' + t; }
+    }
+    const ssTxt = await read('xl/sharedStrings.xml');
+    const shared = ssTxt ? tags(xml(ssTxt), 'si').map((si) => tags(si, 't').map((t) => t.textContent).join('')) : [];
+    // estilos de data: para transformar números do Excel em datas e horas
+    const dateStyles = new Set();
+    const stTxt = await read('xl/styles.xml');
+    if (stTxt) {
+      const st = xml(stTxt);
+      const custom = {}; tags(st, 'numFmt').forEach((f) => { custom[f.getAttribute('numFmtId')] = f.getAttribute('formatCode') || ''; });
+      const xfs = tags(st, 'cellXfs')[0];
+      if (xfs) Array.from(xfs.children).forEach((xf, i) => {
+        const id = Number(xf.getAttribute('numFmtId'));
+        if ((id >= 14 && id <= 22) || (id >= 45 && id <= 47) || (custom[id] && /[dmyhs]/i.test(custom[id].replace(/"[^"]*"|\[[^\]]*\]/g, '')))) dateStyles.add(i);
+      });
+    }
+    const sheetTxt = await read(sheetPath);
+    if (!sheetTxt) throw new Error('Não encontrei a planilha dentro do arquivo.');
+    const rows = [];
+    const colIdx = (ref) => { let c = 0; for (const ch of ref.replace(/\d+/g, '')) c = c * 26 + ch.charCodeAt(0) - 64; return c - 1; };
+    const serial = (v) => {
+      const d = new Date(Math.round((v - 25569) * 864e5));
+      const day = Math.floor(v), frac = v - day;
+      const t = Math.round(frac * 1440), time = `${pad(Math.floor(t / 60) % 24)}:${pad(t % 60)}`;
+      if (day === 0) return time;
+      const ds = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+      return frac > 0.0001 ? `${ds} ${time}` : ds;
+    };
+    tags(xml(sheetTxt), 'row').forEach((r) => {
+      const row = [];
+      tags(r, 'c').forEach((c) => {
+        const type = c.getAttribute('t'), v = tags(c, 'v')[0];
+        let val = '';
+        if (type === 's') val = shared[Number(v && v.textContent)] || '';
+        else if (type === 'inlineStr') val = tags(c, 't').map((t) => t.textContent).join('');
+        else if (v) {
+          val = v.textContent;
+          if (type !== 'str' && type !== 'b' && type !== 'e' && dateStyles.has(Number(c.getAttribute('s') || 0)) && !isNaN(Number(val))) val = serial(Number(val));
+        }
+        row[colIdx(c.getAttribute('r') || '')] = String(val).trim();
+      });
+      const full = Array.from(row, (x) => x || '');
+      if (full.some(Boolean)) rows.push(full);
+    });
+    return rows;
+  }
+  async function readFileRows(file) {
+    const buf = await file.arrayBuffer();
+    const u8 = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+    if (u8[0] === 0x50 && u8[1] === 0x4b) return readXlsx(buf); // .xlsx (zip)
+    if (/\.xls$/i.test(file.name)) throw new Error('Arquivo .xls antigo. No Excel, use Salvar como > Pasta de Trabalho do Excel (.xlsx).');
+    return textToRows(new TextDecoder().decode(buf));
+  }
+  const rowsToText = (rows) => rows.map((r) => r.map((c) => String(c || '').replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
+  function downloadCsv(name, rows) {
+    const csv = '﻿' + rows.map((r) => r.map((c) => (/[;"\n]/.test(c) ? `"${String(c).replace(/"/g, '""')}"` : c)).join(';')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  // Importar uma lista de músicas copiada de uma planilha (Excel, Google Planilhas) ou de um arquivo
+  function parseSongList(text) {
+    let rows = textToRows(text);
+    if (!rows.length) return [];
     // cabeçalho: descobre a ordem das colunas pelos nomes
     let cols = { title: 0, key: 1, cat: 2, bpm: 3, media: 4 };
     const h = rows[0].map(norm);
@@ -684,9 +786,9 @@
   }
   function importSongs() {
     const m = modal('Importar lista de músicas', `
-      <p class="muted" style="margin:0">Copie as linhas de uma planilha (Excel ou Google Planilhas) e cole abaixo, ou escolha um arquivo CSV. Colunas, nesta ordem ou com cabeçalho: <b>Título, Tom, Categoria, BPM, Link para ouvir</b>. Só o título é obrigatório. Também dá para colar só uma lista de nomes, um por linha.</p>
+      <p class="muted" style="margin:0">Escolha um arquivo do Excel (.xlsx) ou CSV, ou copie as linhas da planilha e cole abaixo. Colunas, nesta ordem ou com cabeçalho: <b>Título, Tom, Categoria, BPM, Link para ouvir</b>. Só o título é obrigatório. Também dá para colar só uma lista de nomes, um por linha.</p>
       <textarea id="im-text" class="mono" rows="8" placeholder="Título	Tom	Categoria	BPM	Link&#10;Bondade de Deus	G	Adoração	68	https://youtu.be/…&#10;Grande é o Senhor	D	Celebração	120"></textarea>
-      <div class="toolbar"><label class="btn sm">${ic('upload', 'sm')} Escolher arquivo CSV<input type="file" id="im-file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label><span class="muted" style="font-size:13px">As cifras você cola depois, abrindo cada música.</span></div>
+      <div class="toolbar"><label class="btn sm">${ic('upload', 'sm')} Escolher arquivo do Excel ou CSV<input type="file" id="im-file" accept=".xlsx,.xls,.csv,.tsv,.txt" hidden></label><span class="muted" style="font-size:13px">As cifras você cola depois, abrindo cada música.</span></div>
       <div class="field"><label for="im-cat">Categoria quando a linha não tiver</label><input id="im-cat" type="text" list="im-cats" value="Adoração" style="max-width:240px"><datalist id="im-cats">${cats().map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
       <div id="im-prev"></div>`,
     `<button class="btn" data-act="close">Cancelar</button><button class="btn primary" id="im-ok" disabled>Importar</button>`, { wide: true });
@@ -703,11 +805,10 @@
       b.disabled = !fresh.length; b.textContent = fresh.length ? `Importar ${fresh.length} música${fresh.length > 1 ? 's' : ''}` : 'Importar';
     };
     ta.addEventListener('input', upd); m.querySelector('#im-cat').addEventListener('input', upd);
-    m.querySelector('#im-file').addEventListener('change', (ev) => {
+    m.querySelector('#im-file').addEventListener('change', async (ev) => {
       const f = ev.target.files[0]; if (!f) return;
-      const rd = new FileReader();
-      rd.onload = () => { ta.value = String(rd.result).replace(/^﻿/, ''); upd(); };
-      rd.readAsText(f, 'utf-8');
+      try { ta.value = rowsToText(await readFileRows(f)); upd(); } catch (err) { toast(errMsg(err)); }
+      ev.target.value = '';
     });
     m.querySelector('#im-ok').addEventListener('click', async (ev) => {
       const def = m.querySelector('#im-cat').value.trim() || 'Adoração';
@@ -718,6 +819,145 @@
         closeModal(); toast(`${rows.length} música${rows.length > 1 ? 's importadas' : ' importada'}. Abra cada uma para colar a cifra.`);
         songCat = ''; await reload(); location.hash = '#/musicas';
       } catch (err) { ev.currentTarget.disabled = false; toast(errMsg(err)); }
+    });
+  }
+
+  /* ---------------- Importar escalas de uma planilha ---------------- */
+  const COLS = [
+    [/^(data|dia|date)/, 'date'], [/^(hora|horario)/, 'time'], [/^(culto|evento|titulo|reuniao|tipo)/, 'title'], [/^ensaio/, 'reh'],
+    [/(ministr|dirigente|lider de louvor|ministracao)/, 'ministro'], [/(backing|vocal|^bv|^voz|^vozes|coral)/, 'bv'],
+    [/^violao/, 'violao'], [/^guitarra/, 'guitarra'], [/^(teclado|piano|teclas)/, 'teclado'], [/^(baixo|contrabaixo)/, 'baixo'],
+    [/^(bateria|batera|percussao)/, 'bateria'], [/^(som|audio|mesa|midia|sonoplast)/, 'som'], [/^(projec|datashow|slide|letra|telao)/, 'projecao'],
+  ];
+  function cellDate(v) {
+    const t = String(v || '').trim();
+    let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = t.match(/(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?/);
+    if (!m) return null;
+    const d = Number(m[1]), mo = Number(m[2]);
+    if (d < 1 || d > 31 || mo < 1 || mo > 12) return null;
+    let y = m[3] ? Number(m[3]) : new Date().getFullYear();
+    if (y < 100) y += 2000;
+    let out = `${y}-${pad(mo)}-${pad(d)}`;
+    if (!m[3] && out < addDays(todayISO(), -60)) out = `${y + 1}-${pad(mo)}-${pad(d)}`;
+    return out;
+  }
+  function cellTime(v) {
+    const m = String(v || '').match(/(\d{1,2})\s*(?::|h)\s*(\d{2})?/i);
+    if (!m || Number(m[1]) > 23) return null;
+    return `${pad(Number(m[1]))}:${pad(Number(m[2] || 0))}`;
+  }
+  function matchPerson(name) {
+    const q = norm(name);
+    if (!q) return null;
+    const eq = S.people.filter((p) => norm(p.name) === q); if (eq.length === 1) return eq[0];
+    const st = S.people.filter((p) => norm(p.name).startsWith(q + ' ') || q.startsWith(norm(p.name) + ' ')); if (st.length === 1) return st[0];
+    const fn = S.people.filter((p) => norm(p.name).split(' ')[0] === q.split(' ')[0]); if (fn.length === 1) return fn[0];
+    const has = S.people.filter((p) => norm(p.name).includes(q)); if (has.length === 1) return has[0];
+    return null;
+  }
+  function parseEscalas(rows, defTitle, defTime) {
+    if (rows.length < 2) return { items: [], err: rows.length ? 'A planilha precisa de uma linha de cabeçalho (Data, Culto, Ministro…) e pelo menos uma linha de culto.' : '' };
+    // acha a linha de cabeçalho (a primeira que tem uma coluna de data)
+    const hi = rows.findIndex((r) => r.some((c) => /^(data|dia|date)/.test(norm(c))));
+    if (hi < 0) return { items: [], err: 'Não achei a coluna “Data” no cabeçalho da planilha.' };
+    const cols = rows[hi].map((c) => { const n = norm(c); const hit = COLS.find(([re]) => re.test(n)); return hit ? hit[1] : null; });
+    if (!cols.some((c) => c && c !== 'date' && c !== 'time' && c !== 'title' && c !== 'reh')) return { items: [], err: 'Não reconheci nenhuma função no cabeçalho (Ministro, Backing vocal, Violão, Teclado, Bateria…).' };
+    const items = [];
+    rows.slice(hi + 1).forEach((r) => {
+      const it = { date: null, time: null, title: '', reh: null, slots: [], missing: [] };
+      let bv = 0;
+      cols.forEach((k, ci) => {
+        const v = (r[ci] || '').trim();
+        if (!k || !v) return;
+        if (k === 'date') { it.date = cellDate(v); if (!it.time && /\d{1,2}:\d{2}/.test(v.slice(10))) it.time = cellTime(v.slice(10)); }
+        else if (k === 'time') it.time = cellTime(v);
+        else if (k === 'title') it.title = v;
+        else if (k === 'reh') it.reh = v;
+        else {
+          v.split(/\s*(?:,|\/|;|\be\b|&|\+)\s*/i).filter(Boolean).forEach((name) => {
+            let rk = k;
+            if (k === 'bv') { if (bv > 1) return; rk = bv ? 'bv2' : 'bv1'; bv++; }
+            if (it.slots.some((x) => x.rk === rk)) return;
+            const p = matchPerson(name);
+            if (p) it.slots.push({ rk, p }); else it.missing.push(`${name} (${roleDef(rk).label})`);
+          });
+        }
+      });
+      if (!it.date) return;
+      it.title = it.title || defTitle;
+      it.time = it.time || defTime;
+      if (it.reh) { const rd = cellDate(it.reh), rt = cellTime(it.reh.replace(/^\d{4}-\d{2}-\d{2}/, '').replace(/\d{1,2}[/.-]\d{1,2}([/.-]\d{2,4})?/, '')); it.rDate = rd || (rt ? it.date : null); it.rTime = rt || '16:00'; }
+      const same = S.events.filter((e) => e.date === it.date && norm(e.title) === norm(it.title));
+      const sameDay = S.events.filter((e) => e.date === it.date);
+      it.existing = same[0] || (sameDay.length === 1 && !cols.includes('title') ? sameDay[0] : null);
+      items.push(it);
+    });
+    return { items, err: items.length ? '' : 'Não achei nenhuma linha com data válida (ex.: 21/12/2026).' };
+  }
+  function importEscalas() {
+    const m = modal('Importar escalas de uma planilha', `
+      <p class="muted" style="margin:0">Escolha o arquivo do Excel (.xlsx) ou CSV com a escala, ou copie as linhas da planilha e cole abaixo. Cada linha é um culto. A primeira linha precisa ter os nomes das colunas: <b>Data</b>, e se quiser <b>Horário</b> e <b>Culto</b>, mais uma coluna para cada função (<b>Ministro, Backing vocal, Violão, Guitarra, Teclado, Baixo, Bateria, Som, Projeção</b>). Os nomes das pessoas precisam ser parecidos com os do app; o primeiro nome basta quando não há outro igual.</p>
+      <div class="toolbar"><label class="btn primary">${ic('upload', 'sm')} Escolher arquivo do Excel ou CSV<input type="file" id="ie-file" accept=".xlsx,.xls,.csv,.tsv,.txt" hidden></label><button type="button" class="btn" id="ie-model">Baixar planilha modelo</button><span class="muted" id="ie-name" style="font-size:13px"></span></div>
+      <textarea id="ie-text" class="mono" rows="5" placeholder="Data	Horário	Culto	Ministro	Backing vocal	Violão	Teclado	Bateria&#10;21/12/2026	18:00	Culto de Adoração	Alan	Bia, Elisa	Gabi	Davi	Caio"></textarea>
+      <div class="row2"><div class="field"><label for="ie-title">Culto, quando a linha não disser</label><select id="ie-title">${CULTOS.map((c) => `<option>${c}</option>`).join('')}</select></div><div class="field"><label for="ie-time">Horário, quando a linha não disser</label><input id="ie-time" type="time" value="18:00"></div></div>
+      <div id="ie-prev"></div>`,
+    `<button class="btn" data-act="close">Cancelar</button><button class="btn primary" id="ie-ok" disabled>Importar</button>`, { wide: true, noFocus: true });
+    const ta = m.querySelector('#ie-text');
+    let items = [];
+    const upd = () => {
+      const r = parseEscalas(textToRows(ta.value), m.querySelector('#ie-title').value, m.querySelector('#ie-time').value || '18:00');
+      items = r.items;
+      const miss = items.reduce((n, x) => n + x.missing.length, 0);
+      m.querySelector('#ie-prev').innerHTML = r.err ? `<div class="note warn">${esc(r.err)}</div>` : items.length ? `
+        ${miss ? `<div class="note warn" style="margin-bottom:10px">${miss} nome${miss > 1 ? 's' : ''} não ${miss > 1 ? 'foram encontrados' : 'foi encontrado'} na equipe e ${miss > 1 ? 'ficarão' : 'ficará'} de fora. Confira a grafia ou cadastre a pessoa e importe de novo.</div>` : ''}
+        <div class="card tscroll" style="max-height:340px"><table class="t"><thead><tr><th></th><th>Data</th><th>Culto</th><th>Equipe</th><th>Não encontrados</th></tr></thead><tbody>
+        ${items.map((x) => `<tr><td>${x.existing ? '<span class="pill">Atualiza culto existente</span>' : '<span class="pill ok">Culto novo</span>'}</td><td><b>${fmtShort(x.date)}</b> <span class="muted">${esc(x.time)}</span></td><td>${esc(x.title)}</td>
+          <td style="font-size:13px">${x.slots.map((s) => `${esc(roleDef(s.rk).label)}: <b>${esc(first(s.p))}</b>${unavailOf(s.p.id, x.date) ? ' <span class="pill bad">indisponível</span>' : ''}`).join(' · ') || '<span class="muted">ninguém</span>'}</td>
+          <td style="font-size:13px;color:var(--danger)">${esc(x.missing.join(', '))}</td></tr>`).join('')}
+        </tbody></table></div>` : '';
+      const b = m.querySelector('#ie-ok');
+      const nNew = items.filter((x) => !x.existing).length, nUp = items.length - nNew;
+      b.disabled = !items.length;
+      b.textContent = items.length ? [nNew ? `Criar ${nNew} culto${nNew > 1 ? 's' : ''}` : '', nUp ? `atualizar ${nUp}` : ''].filter(Boolean).join(' e ').replace(/^a/, 'A') : 'Importar';
+    };
+    ta.addEventListener('input', upd); m.querySelector('#ie-title').addEventListener('change', upd); m.querySelector('#ie-time').addEventListener('input', upd);
+    m.querySelector('#ie-file').addEventListener('change', async (ev) => {
+      const f = ev.target.files[0]; if (!f) return;
+      try { ta.value = rowsToText(await readFileRows(f)); m.querySelector('#ie-name').textContent = f.name; upd(); } catch (err) { toast(errMsg(err)); }
+      ev.target.value = '';
+    });
+    m.querySelector('#ie-model').addEventListener('click', () => {
+      const sun = (n) => { const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7) + 7 * n); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`; };
+      const names = (sk, i) => { const ps = S.people.filter((p) => p.skills.includes(sk)); return ps.length ? first(ps[i % ps.length]) : ''; };
+      downloadCsv('escala-modelo.csv', [
+        ['Data', 'Horário', 'Culto', 'Ministro', 'Backing vocal', 'Violão', 'Guitarra', 'Teclado', 'Baixo', 'Bateria', 'Som', 'Projeção'],
+        ...[0, 1].map((i) => [sun(i), '18:00', 'Culto de Adoração', names('ministro', i), [names('vocal', i), names('vocal', i + 1)].filter((x, k, a) => x && a.indexOf(x) === k).join(', '), names('violao', i), names('guitarra', i), names('teclado', i), names('baixo', i), names('bateria', i), names('som', i), names('projecao', i)]),
+      ]);
+    });
+    m.querySelector('#ie-ok').addEventListener('click', async (ev) => {
+      ev.currentTarget.disabled = true;
+      let made = 0, upd2 = 0;
+      try {
+        for (const x of items) {
+          let id = x.existing && x.existing.id;
+          if (!id) {
+            const r = await must(sb.from('events').insert({ title: x.title, date: x.date, time: x.time, rehearsal_date: x.rDate || null, rehearsal_time: x.rDate ? x.rTime : null }).select('id').single());
+            id = r.data.id; made++;
+          } else upd2++;
+          // quem já estava na mesma função continua com a confirmação que tinha
+          const slots = x.existing ? x.slots.filter((s) => x.existing.team[s.rk].pid !== s.p.id) : x.slots;
+          if (slots.length) {
+            await must(sb.from('assignments').upsert(slots.map((s) => ({ event_id: id, role_key: s.rk, member_id: s.p.id, status: unavailOf(s.p.id, x.date) ? 'indisponivel' : 'pendente' })), { onConflict: 'event_id,role_key' }));
+            if (x.existing && x.existing.published) slots.forEach((s) => notify('escalado', { event_id: id, member_id: s.p.id }));
+          }
+        }
+        closeModal();
+        toast(`Escala importada: ${made} culto${made === 1 ? '' : 's'} novo${made === 1 ? '' : 's'}${upd2 ? `, ${upd2} atualizado${upd2 > 1 ? 's' : ''}` : ''}. Confira e publique.`);
+        month = new Date(parse(items[0].date).getFullYear(), parse(items[0].date).getMonth(), 1);
+        await reload(); location.hash = '#/escalas';
+      } catch (err) { ev.currentTarget.disabled = false; toast(errMsg(err)); await reload(); }
     });
   }
 
@@ -781,6 +1021,7 @@
     newEvent: () => eventForm(null),
     editEvent: (el) => eventForm(event(el.dataset.ev)),
     bulkEvents,
+    importEscalas,
     delEvent: (el) => {
       const e = event(el.dataset.ev);
       confirmBox(`Excluir “${e.title}”?`, `${fmtLong(e.date)}. A escala e o repertório deste culto serão apagados para todos.`, 'Excluir', async () => {
