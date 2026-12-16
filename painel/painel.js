@@ -293,7 +293,6 @@
     $root.innerHTML = `<div class="shell">
       <aside class="side">
         <div class="brand"><img src="../icons/logo.png" alt=""><div><b>Louvor ICVJ</b><span>Painel dos líderes</span></div></div>
-        <button class="btn primary quick" data-act="newEvent">${ic('plus', 'sm')} Novo culto</button>
         ${NAV.map(([href, icn, label]) => `<a class="nav ${cur === href ? 'on' : ''}" href="${href}">${ic(icn)}${label}${counts[href] != null ? `<span class="n">${counts[href]}</span>` : ''}</a>`).join('')}
         <div class="foot">
           <div class="who">${avatar(m)}<div><b>${esc(m.name)}</b><div class="muted" style="font-size:12px">Líder</div></div></div>

@@ -195,7 +195,6 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .pw-eye:hover { color: var(--ink); }
 
 /* Navegação por mês e cartões de culto */
-.side .quick { margin: 0 4px 12px; }
 .crumbs { display: flex; align-items: center; gap: 8px; margin-bottom: -8px; }
 .crumbs > a:first-child { color: var(--muted); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
 .crumbs > a:first-child:hover { color: var(--brand); }
