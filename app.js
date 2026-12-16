@@ -28,6 +28,11 @@
 
   function buildState(rows) {
     const [members, songs, events, asg, unav, notices, reps] = rows;
+    const plays = {};
+    (rows[7] || []).forEach((e) => {
+      const seen = new Set();
+      (Array.isArray(e.setlist) ? e.setlist : []).forEach((x) => { if (!x || seen.has(x.songId)) return; seen.add(x.songId); const p = plays[x.songId] || (plays[x.songId] = { n: 0, last: '' }); p.n++; if (e.date > p.last) p.last = e.date; });
+    });
     const prefOf = (sid) => Object.fromEntries(reps.filter((r) => r.song_id === sid).map((r) => [r.member_id, r.key]));
     const evs = events.map((e) => {
       const team = {};
@@ -44,6 +49,7 @@
       rep: reps.map((r) => ({ pid: r.member_id, songId: r.song_id, key: r.key, at: r.created_at })),
       events: evs,
       unavail: unav.map((u) => ({ id: u.id, pid: u.member_id, from: u.from_date, to: u.to_date, reason: u.reason, auto: u.event_id })),
+      plays,
       mural: notices.map((n) => ({ id: n.id, text: n.text, author: n.author_name || 'Líder do louvor', at: Date.parse(n.created_at) })),
     };
   }
@@ -58,6 +64,8 @@
       q(sb.from('unavailability').select('*').gte('to_date', since)),
       q(sb.from('notices').select('*').order('created_at', { ascending: false }).limit(60)),
       q(sb.from('repertoire').select('*')),
+      // todos os cultos já realizados (só data e repertório), para contar quantas vezes cada música foi tocada
+      q(sb.from('events').select('date, setlist').lt('date', todayISO())),
     ]);
     S = buildState(rows);
     try { localStorage.setItem(CACHE, JSON.stringify({ uid: session.user.id, S })); } catch (e) { /* sem cache */ }
@@ -162,6 +170,8 @@
       .sort((a, b) => monthCount(a.id, e.date) - monthCount(b.id, e.date))[0];
   }
   function lastPlayed(songId) {
+    const pl = S.plays && S.plays[songId];
+    if (pl && pl.n) return `Tocada ${pl.n}× • última ${daysAgo(pl.last)}`;
     const past = S.events.filter((e) => e.date < todayISO() && e.setlist.some((x) => x.songId === songId)).map((e) => e.date).sort();
     if (past.length) return 'Tocada ' + daysAgo(past[past.length - 1]);
     const next = upcoming().find((e) => e.setlist.some((x) => x.songId === songId));

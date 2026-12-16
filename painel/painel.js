@@ -201,7 +201,7 @@
   async function fetchAll() {
     const q = (p) => p.then((r) => { if (r.error) throw r.error; return r.data; });
     const since = addDays(todayISO(), -120);
-    const [members, songs, events, asg, unav, notices, reps] = await Promise.all([
+    const [members, songs, events, asg, unav, notices, reps, pastAll] = await Promise.all([
       q(sb.from('members').select('*').order('name')),
       q(sb.from('songs').select('*')),
       q(sb.from('events').select('*').gte('date', since).order('date')),
@@ -209,6 +209,7 @@
       q(sb.from('unavailability').select('*').gte('to_date', since)),
       q(sb.from('notices').select('*').order('created_at', { ascending: false }).limit(100)),
       q(sb.from('repertoire').select('*')),
+      q(sb.from('events').select('date, setlist').lt('date', todayISO())),
     ]);
     const evs = events.map((e) => {
       const team = {};
@@ -224,6 +225,12 @@
       notices: notices.map((n) => ({ id: n.id, text: n.text, author: n.author_name || 'Líder do louvor', at: Date.parse(n.created_at) })),
       rep: reps.map((r) => ({ pid: r.member_id, songId: r.song_id, key: r.key })),
     };
+    // quantas vezes cada música foi tocada (todos os cultos que já aconteceram)
+    S.plays = {};
+    pastAll.forEach((e) => {
+      const seen = new Set();
+      (Array.isArray(e.setlist) ? e.setlist : []).forEach((x) => { if (!x || seen.has(x.songId)) return; seen.add(x.songId); const p = S.plays[x.songId] || (S.plays[x.songId] = { n: 0, last: '' }); p.n++; if (e.date > p.last) p.last = e.date; });
+    });
     const meRow = S.people.find((p) => p.id === session.user.id);
     isLeader = !!(meRow && meRow.leader);
   }
@@ -248,7 +255,9 @@
   const filled = (e) => ROLES.filter((r) => e.team[r.key].pid).length;
   const upcoming = () => S.events.filter((e) => e.date >= todayISO());
   const cats = () => Array.from(new Set([...BASE_CATS, ...S.songs.map((s) => s.cat).filter(Boolean)]));
+  const playCount = (songId) => (S.plays[songId] || { n: 0 }).n;
   function lastPlayed(songId) {
+    if (S.plays[songId] && S.plays[songId].last) return S.plays[songId].last;
     const past = S.events.filter((e) => e.date < todayISO() && e.setlist.some((x) => x.songId === songId)).map((e) => e.date).sort();
     return past.length ? past[past.length - 1] : null;
   }
@@ -615,7 +624,8 @@
     const q = norm(songQ);
     let list = S.songs.filter((s) => (!q || norm(s.title).includes(q)) && (!songCat || (songCat === '__sem' ? !s.chart.trim() : songCat === '__ouvir' ? !s.media : s.cat === songCat)));
     const lp = {}; list.forEach((s) => { lp[s.id] = lastPlayed(s.id); });
-    if (songSort === 'last') list.sort((a, b) => (lp[a.id] || '').localeCompare(lp[b.id] || '') || a.title.localeCompare(b.title, 'pt'));
+    if (songSort === 'most') list.sort((a, b) => playCount(b.id) - playCount(a.id) || a.title.localeCompare(b.title, 'pt'));
+    else if (songSort === 'last') list.sort((a, b) => (lp[a.id] || '').localeCompare(lp[b.id] || '') || a.title.localeCompare(b.title, 'pt'));
     else if (songSort === 'key') list.sort((a, b) => noteIdx(a.key) - noteIdx(b.key) || a.title.localeCompare(b.title, 'pt'));
     else list.sort((a, b) => a.title.localeCompare(b.title, 'pt'));
     const singers = (sid) => S.rep.filter((r) => r.songId === sid).map((r) => person(r.pid)).filter(Boolean);
@@ -624,16 +634,17 @@
       <div class="toolbar">
         <input type="search" id="song-q" placeholder="Buscar pelo nome…" value="${esc(songQ)}" aria-label="Buscar música">
         <select id="song-cat" aria-label="Filtrar"><option value="">Todas</option>${cats().map((c) => `<option ${c === songCat ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__sem" ${songCat === '__sem' ? 'selected' : ''}>Sem cifra</option><option value="__ouvir" ${songCat === '__ouvir' ? 'selected' : ''}>Sem link para ouvir</option></select>
-        <select id="song-sort" aria-label="Ordenar"><option value="title" ${songSort === 'title' ? 'selected' : ''}>Ordem alfabética</option><option value="last" ${songSort === 'last' ? 'selected' : ''}>Há mais tempo sem tocar</option><option value="key" ${songSort === 'key' ? 'selected' : ''}>Por tom</option></select>
+        <select id="song-sort" aria-label="Ordenar"><option value="title" ${songSort === 'title' ? 'selected' : ''}>Ordem alfabética</option><option value="most" ${songSort === 'most' ? 'selected' : ''}>Mais tocadas</option><option value="last" ${songSort === 'last' ? 'selected' : ''}>Há mais tempo sem tocar</option><option value="key" ${songSort === 'key' ? 'selected' : ''}>Por tom</option></select>
         <span class="muted">${list.length} de ${S.songs.length}</span>
       </div>
       <div class="card tscroll">
-        ${list.length ? `<table class="t"><thead><tr><th>Título</th><th>Categoria</th><th>Tom</th><th class="num">BPM</th><th>Cifra</th><th>Ouvir</th><th>Quem canta</th><th>Última vez</th><th></th></tr></thead><tbody>
+        ${list.length ? `<table class="t"><thead><tr><th>Título</th><th>Categoria</th><th>Tom</th><th class="num">BPM</th><th>Cifra</th><th>Ouvir</th><th>Quem canta</th><th class="num">Vezes tocada</th><th>Última vez</th><th></th></tr></thead><tbody>
         ${list.map((s) => { const who = singers(s.id); return `<tr class="clickable" data-act="editSong" data-song="${s.id}">
           <td class="cell-title">${esc(s.title)}</td><td class="muted">${esc(s.cat)}</td><td><b>${esc(s.key)}</b></td><td class="num muted">${s.bpm || ''}</td>
           <td>${s.chart.trim() ? '<span class="pill ok">Tem</span>' : '<span class="pill warn">Falta</span>'}</td>
           <td>${s.media ? `<a href="${esc(s.media)}" target="_blank" rel="noopener" data-stop>Link</a>` : '<span class="muted">—</span>'}</td>
           <td class="muted">${who.length ? esc(who.slice(0, 3).map((p) => first(p) + (repKey(p.id, s.id) ? ` (${repKey(p.id, s.id)})` : '')).join(', ')) + (who.length > 3 ? ` +${who.length - 3}` : '') : '—'}</td>
+          <td class="num">${playCount(s.id) ? `<b>${playCount(s.id)}×</b>` : '<span class="muted">0</span>'}</td>
           <td class="muted">${lp[s.id] ? fmtShort(lp[s.id]) : 'Nunca'}</td>
           <td><button class="btn icon danger" data-act="delSong" data-song="${s.id}" aria-label="Remover ${esc(s.title)}">${ic('trash', 'sm')}</button></td></tr>`; }).join('')}
         </tbody></table>` : `<div class="empty">${S.songs.length ? 'Nenhuma música encontrada.' : 'Nenhuma música ainda. Cadastre uma por uma ou importe uma lista de uma planilha.'}</div>`}
