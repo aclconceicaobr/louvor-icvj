@@ -262,6 +262,8 @@
     left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>', down: '<path d="m6 9 6 6 6-6"/>',
     more: '<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    eyeoff: '<path d="M2 12s3.6-7 10-7c2 0 3.8.7 5.3 1.7M22 12s-3.6 7-10 7c-2 0-3.8-.7-5.3-1.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
     mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -698,6 +700,7 @@
       <div class="list">
         <button class="row" data-go="#/disponibilidade"><div class="grow"><div class="t" style="font-weight:500">Minha disponibilidade</div></div><span class="chev">${ic('right', 'sm')}</span></button>
         ${sings(u) || repOf(u.id).length ? `<button class="row" data-go="#/repertorio/${u.id}"><div class="grow"><div class="t" style="font-weight:500">Meu repertório</div><div class="s">${repOf(u.id).length} música${repOf(u.id).length === 1 ? '' : 's'}</div></div><span class="chev">${ic('right', 'sm')}</span></button>` : ''}
+        ${S.leader ? `<a class="row" href="painel/" target="_blank" rel="noopener"><div class="grow"><div class="t" style="font-weight:500">Painel web (no computador)</div><div class="s">Grade de escalas, importar músicas, avisos e equipe</div></div><span class="chev">${ic('right', 'sm')}</span></a>` : ''}
         ${S.leader ? `<button class="row" data-go="#/equipe"><div class="grow"><div class="t" style="font-weight:500">Equipe e convites</div><div class="s">${S.people.length} membro${S.people.length === 1 ? '' : 's'}</div></div><span class="chev">${ic('right', 'sm')}</span></button>` : ''}
         <button class="row" data-act="pushToggle"><div class="grow"><div class="t" style="font-weight:500">Notificações</div><div class="s">${pushOn() ? 'Ativadas neste aparelho' : pushState() === 'denied' ? 'Bloqueadas nas configurações do celular' : 'Escala, trocas, avisos e lembrete do culto'}</div></div><label class="switch" style="pointer-events:none"><input type="checkbox" tabindex="-1" ${pushOn() ? 'checked' : ''}><span></span></label></button>
         <div class="row" style="flex-wrap:wrap;gap:10px"><div class="grow"><div class="t" style="font-weight:500">Aparência</div><div class="s">Modo verde deixa o app todo no verde da igreja</div></div>
@@ -774,7 +777,7 @@
     const login = `
       <form class="auth-form" data-form="login">
         <div class="field"><label for="lg-email">E-mail</label><input id="lg-email" type="email" autocomplete="email" required></div>
-        <div class="field"><label for="lg-pw">Senha</label><input id="lg-pw" type="password" autocomplete="current-password" required minlength="6"></div>
+        <div class="field"><label for="lg-pw">Senha</label><span class="pw"><input id="lg-pw" type="password" autocomplete="current-password" required minlength="6"><button type="button" class="pw-eye" data-act="pwEye" data-for="lg-pw" aria-label="Mostrar senha" aria-pressed="false">${ic('eye', 'sm')}</button></span></div>
         <button class="btn primary block" type="submit">Entrar</button>
         <p class="fine">Esqueceu a senha? Peça ao líder uma senha temporária.</p>
       </form>`;
@@ -782,7 +785,7 @@
       <form class="auth-form" data-form="signup">
         <div class="field"><label for="su-name">Seu nome</label><input id="su-name" autocomplete="name" required maxlength="80" placeholder="Ex.: Rebeca Souza"></div>
         <div class="field"><label for="su-email">E-mail</label><input id="su-email" type="email" autocomplete="email" required></div>
-        <div class="field"><label for="su-pw">Crie uma senha</label><input id="su-pw" type="password" autocomplete="new-password" required minlength="6" placeholder="Pelo menos 6 caracteres"></div>
+        <div class="field"><label for="su-pw">Crie uma senha</label><span class="pw"><input id="su-pw" type="password" autocomplete="new-password" required minlength="6" placeholder="Pelo menos 6 caracteres"><button type="button" class="pw-eye" data-act="pwEye" data-for="su-pw" aria-label="Mostrar senha" aria-pressed="false">${ic('eye', 'sm')}</button></span></div>
         <div class="field"><label for="su-code">Código do ministério</label><input id="su-code" autocapitalize="characters" autocomplete="off" required placeholder="O líder envia no grupo" style="text-transform:uppercase;font-family:var(--mono);letter-spacing:.1em"></div>
         <button class="btn primary block" type="submit">Criar conta</button>
       </form>`;
@@ -866,6 +869,14 @@
 
   /* ---------------- Ações ---------------- */
   const A = {};
+  // Mostrar ou ocultar a senha (botão de olho no campo)
+  A.pwEye = (el) => {
+    const inp = document.getElementById(el.dataset.for); if (!inp) return;
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    el.setAttribute('aria-pressed', String(show)); el.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha');
+    el.innerHTML = ic(show ? 'eyeoff' : 'eye', 'sm'); inp.focus();
+  };
   /* Notificações push */
   const notify = (action, body) => { try { sb.functions.invoke('notificar', { body: Object.assign({ action }, body || {}) }).catch(() => {}); } catch (e) { /* sem push, sem problema */ } };
   const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -1280,7 +1291,7 @@
   A.logout = async () => { setPlayer(null); authTab = 'entrar'; inviteCode = null; try { localStorage.removeItem(CACHE); } catch (e) { /* ok */ } await sb.auth.signOut(); };
   A.changePw = () => {
     sheet(`<h3>Trocar senha</h3>
-      <div class="field"><label for="pw-new">Nova senha</label><input id="pw-new" type="password" autocomplete="new-password" minlength="6" placeholder="Pelo menos 6 caracteres"></div>
+      <div class="field"><label for="pw-new">Nova senha</label><span class="pw"><input id="pw-new" type="password" autocomplete="new-password" minlength="6" placeholder="Pelo menos 6 caracteres"><button type="button" class="pw-eye" data-act="pwEye" data-for="pw-new" aria-label="Mostrar senha" aria-pressed="false">${ic('eye', 'sm')}</button></span></div>
       <button class="btn primary block" id="pw-ok">Salvar nova senha</button>`, (sh) => {
       sh.querySelector('#pw-ok').addEventListener('click', async () => {
         const pw = sh.querySelector('#pw-new').value;
