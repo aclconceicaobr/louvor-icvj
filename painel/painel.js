@@ -293,6 +293,7 @@
     $root.innerHTML = `<div class="shell">
       <aside class="side">
         <div class="brand"><img src="../icons/logo.png" alt=""><div><b>Louvor ICVJ</b><span>Painel dos líderes</span></div></div>
+        <button class="btn primary quick" data-act="newEvent">${ic('plus', 'sm')} Novo culto</button>
         ${NAV.map(([href, icn, label]) => `<a class="nav ${cur === href ? 'on' : ''}" href="${href}">${ic(icn)}${label}${counts[href] != null ? `<span class="n">${counts[href]}</span>` : ''}</a>`).join('')}
         <div class="foot">
           <div class="who">${avatar(m)}<div><b>${esc(m.name)}</b><div class="muted" style="font-size:12px">Líder</div></div></div>
@@ -381,31 +382,62 @@
     return `<select data-assign="${e.id}" data-role="${r.key}" class="${slot.pid ? 'set' : ''} ${off ? 'off' : ''}" aria-label="${esc(r.label)} em ${fmtShort(e.date)}">${personOptions(e, r, slot.pid)}</select>
       ${slot.pid && e.published ? `<span class="st ${slot.status}">${STATUS[slot.status] || slot.status}</span>` : ''}`;
   }
+  let vista = (() => { try { return localStorage.getItem('painel-vista') || 'cartoes'; } catch (e) { return 'cartoes'; } })();
+  const monthKey = (d) => iso(d).slice(0, 7);
+  function monthStrip() {
+    const base = new Date(); const out = [];
+    for (let i = -1; i <= 5; i++) {
+      const d = new Date(base.getFullYear(), base.getMonth() + i, 1), ym = monthKey(d);
+      const n = S.events.filter((e) => e.date.slice(0, 7) === ym).length;
+      out.push(`<button class="mchip ${ym === monthKey(month) ? 'on' : ''}" data-act="goMonth" data-ym="${ym}"><b>${MOL[d.getMonth()].slice(0, 3)}</b><small>${d.getFullYear()}</small><span>${n ? `${n} culto${n > 1 ? 's' : ''}` : 'vazio'}</span></button>`);
+    }
+    return out.join('');
+  }
+  function eventCard(e) {
+    const st = stats(e), f = filled(e), past = e.date < todayISO();
+    const d = parse(e.date);
+    const team = ROLES.filter((r) => e.team[r.key].pid).map((r) => ({ r, p: person(e.team[r.key].pid), s: e.team[r.key].status })).filter((x) => x.p);
+    return `<div class="ecard ${past ? 'past' : ''}">
+      <a class="etop" href="#/escala/${e.id}">
+        <div class="edate"><span>${WD[d.getDay()]}</span><b>${d.getDate()}</b><span>${MO[d.getMonth()]}</span></div>
+        <div class="grow"><div class="et">${esc(e.title)}</div><div class="muted" style="font-size:13px">${esc(e.time)}${e.rDate ? ` · ensaio ${fmtShort(e.rDate)} ${esc(e.rTime || '')}` : ''}</div></div>
+        ${e.published ? '<span class="pill ok">Publicada</span>' : past ? '<span class="pill">Não publicada</span>' : '<span class="pill warn">Rascunho</span>'}
+      </a>
+      <div class="bar" title="${f} de ${ROLES.length} funções"><i style="width:${Math.round((f / ROLES.length) * 100)}%"></i></div>
+      <div class="muted" style="font-size:12px">${f}/${ROLES.length} funções${st.n && e.published ? ` · ${st.ok} confirmaram` : ''}${st.bad ? ` · <span style="color:var(--danger)">${st.bad} não podem</span>` : ''} · ${e.setlist.length} música${e.setlist.length === 1 ? '' : 's'}</div>
+      <div class="eteam">${team.length ? team.map((x) => `<span class="tm ${x.s}" title="${esc(x.r.label)}: ${esc(x.p.name)}">${avatar(x.p)}<span><b>${esc(first(x.p))}</b><small>${esc(x.r.label)}</small></span></span>`).join('') : '<span class="muted" style="font-size:13px">Ninguém escalado ainda.</span>'}</div>
+      <div class="eact"><a class="btn sm" href="#/escala/${e.id}">${ic('edit', 'sm')} Montar escala</a>${!e.published && !past ? `<button class="btn sm primary" data-act="publish" data-ev="${e.id}">${ic('send', 'sm')} Publicar</button>` : ''}</div>
+    </div>`;
+  }
   function viewEscalas() {
-    const ym = iso(month).slice(0, 7);
+    const ym = monthKey(month);
     const evs = S.events.filter((e) => e.date.slice(0, 7) === ym);
     const drafts = evs.filter((e) => !e.published && e.date >= todayISO());
-    return `<div class="head"><div class="grow"><h1>Escalas</h1><div class="sub">Escolha as pessoas direto na grade. Cada mudança é salva na hora.</div></div>
-      <div class="actions"><button class="btn" data-act="importEscalas">${ic('upload', 'sm')} Importar planilha</button><button class="btn" data-act="bulkEvents">${ic('cal', 'sm')} Criar vários cultos</button><button class="btn primary" data-act="newEvent">${ic('plus', 'sm')} Novo culto</button></div></div>
-      <div class="toolbar">
-        <button class="btn icon" data-act="month" data-d="-1" aria-label="Mês anterior">${ic('left')}</button>
-        <b style="min-width:150px;text-align:center;font-size:16px">${MOL[month.getMonth()]} ${month.getFullYear()}</b>
-        <button class="btn icon" data-act="month" data-d="1" aria-label="Próximo mês">${ic('right')}</button>
-        <button class="btn sm" data-act="month" data-d="0">Hoje</button>
-        <span style="flex:1"></span>
-        ${drafts.length ? `<button class="btn" data-act="autofill">${ic('wand', 'sm')} Sugerir pessoas nos vazios</button><button class="btn primary" data-act="publishMonth">${ic('send', 'sm')} Publicar ${drafts.length} rascunho${drafts.length > 1 ? 's' : ''}</button>` : ''}
-      </div>
-      <div class="card tscroll" style="max-height:calc(100vh - 220px)">
-        ${evs.length ? `<table class="grade"><thead><tr><th class="ev">Culto</th>${ROLES.map((r) => `<th>${esc(r.label)}</th>`).join('')}<th>Repertório</th><th></th></tr></thead><tbody>
+    const mName = MOL[month.getMonth()].toLowerCase();
+    const empty = `<div class="card empty-big"><div class="eb-t">Nenhum culto em ${mName} ainda</div><div class="muted">Escolha como quer começar:</div>
+      <div class="tiles">
+        <button class="tile" data-act="newEvent">${ic('plus')}<b>Criar um culto</b><span>Escolha data e horário de um culto</span></button>
+        <button class="tile" data-act="bulkEvents">${ic('cal')}<b>Criar vários de uma vez</b><span>Ex.: todos os domingos de ${mName}</span></button>
+        <button class="tile" data-act="importEscalas">${ic('upload')}<b>Importar planilha</b><span>Traga a escala pronta do Excel</span></button>
+      </div></div>`;
+    const grade = `<div class="card tscroll" style="max-height:calc(100vh - 300px)"><table class="grade"><thead><tr><th class="ev">Culto</th>${ROLES.map((r) => `<th>${esc(r.label)}</th>`).join('')}<th>Repertório</th><th></th></tr></thead><tbody>
         ${evs.map((e) => `<tr class="${e.date < todayISO() ? 'past' : ''}">
           <td class="ev"><a href="#/escala/${e.id}" style="text-decoration:none;color:inherit"><div class="d">${fmtShort(e.date)} · ${esc(e.time)}</div><div class="s">${esc(e.title)}</div></a></td>
           ${ROLES.map((r) => `<td>${slotSelect(e, r)}</td>`).join('')}
           <td><a class="btn sm" href="#/escala/${e.id}">${e.setlist.length ? `${e.setlist.length} música${e.setlist.length > 1 ? 's' : ''}` : 'Montar'}</a></td>
           <td>${e.published ? '<span class="pill ok">Publicada</span>' : `<button class="btn sm primary" data-act="publish" data-ev="${e.id}">Publicar</button>`}</td>
         </tr>`).join('')}
-        </tbody></table>` : `<div class="empty">Nenhum culto em ${MOL[month.getMonth()].toLowerCase()}. <button class="btn link" data-act="bulkEvents">Criar os cultos do mês</button></div>`}
+        </tbody></table></div>`;
+    return `<div class="head"><div class="grow"><h1>Escalas</h1><div class="sub">Escolha o mês, crie os cultos e monte a equipe de cada um.</div></div>
+      <div class="actions"><button class="btn" data-act="importEscalas">${ic('upload', 'sm')} Importar planilha</button><button class="btn" data-act="bulkEvents">${ic('cal', 'sm')} Criar vários cultos</button><button class="btn primary" data-act="newEvent">${ic('plus', 'sm')} Novo culto</button></div></div>
+      <div class="months"><button class="btn icon" data-act="month" data-d="-1" aria-label="Mês anterior">${ic('left')}</button><div class="mstrip">${monthStrip()}</div><button class="btn icon" data-act="month" data-d="1" aria-label="Próximo mês">${ic('right')}</button></div>
+      ${evs.length ? `<div class="toolbar">
+        <b style="font-size:17px">${MOL[month.getMonth()]} ${month.getFullYear()}</b><span class="muted">${evs.length} culto${evs.length > 1 ? 's' : ''}</span>
+        <div class="seg" role="tablist" aria-label="Modo de ver"><button role="tab" class="${vista === 'cartoes' ? 'on' : ''}" aria-selected="${vista === 'cartoes'}" data-act="vista" data-v="cartoes">Cartões</button><button role="tab" class="${vista === 'grade' ? 'on' : ''}" aria-selected="${vista === 'grade'}" data-act="vista" data-v="grade">Grade (preencher rápido)</button></div>
+        <span style="flex:1"></span>
+        ${drafts.length ? `<button class="btn" data-act="autofill">${ic('wand', 'sm')} Sugerir pessoas nos vazios</button><button class="btn primary" data-act="publishMonth">${ic('send', 'sm')} Publicar ${drafts.length} rascunho${drafts.length > 1 ? 's' : ''}</button>` : ''}
       </div>
-      <p class="muted" style="margin:0;font-size:13px">O número ao lado do nome é quantas vezes a pessoa já está escalada no mês. Quem marcou indisponibilidade aparece no fim da lista. A equipe só vê a escala depois de publicada, e quem for escalado numa escala publicada recebe notificação.</p>`;
+      ${vista === 'grade' ? grade + '<p class="muted" style="margin:0;font-size:13px">O número ao lado do nome é quantas vezes a pessoa já está escalada no mês. Quem marcou indisponibilidade aparece no fim da lista.</p>' : `<div class="ecards">${evs.map(eventCard).join('')}<button class="ecard add" data-act="newEvent">${ic('plus')}<b>Novo culto em ${mName}</b></button></div>`}` : empty}`;
   }
   async function assign(evId, rk, pid) {
     const e = event(evId);
@@ -438,7 +470,11 @@
     const pool = leadPool.length ? leadPool : S.people;
     const songsSorted = S.songs.slice().sort((a, b) => a.title.localeCompare(b.title, 'pt'));
     const unav = S.people.filter((p) => unavailOf(p.id, e.date));
-    return `<div class="head"><div class="grow"><a href="#/escalas" class="muted" style="text-decoration:none">${ic('left', 'sm')} Escalas</a><h1>${esc(e.title)}</h1><div class="sub">${fmtLong(e.date)} às ${esc(e.time)}${e.rDate ? ` · ensaio ${fmtShort(e.rDate)} às ${esc(e.rTime || '16:00')}` : ''}</div></div>
+    const idx = S.events.indexOf(e), prev = S.events[idx - 1], next = S.events[idx + 1];
+    after.push(() => { month = new Date(parse(e.date).getFullYear(), parse(e.date).getMonth(), 1); });
+    return `<div class="crumbs"><a href="#/escalas">${ic('left', 'sm')} Escalas de ${MOL[parse(e.date).getMonth()].toLowerCase()}</a><span style="flex:1"></span>
+        ${prev ? `<a class="btn sm" href="#/escala/${prev.id}" title="${esc(prev.title)}">${ic('left', 'sm')} ${fmtShort(prev.date)}</a>` : ''}${next ? `<a class="btn sm" href="#/escala/${next.id}" title="${esc(next.title)}">${fmtShort(next.date)} ${ic('right', 'sm')}</a>` : ''}</div>
+      <div class="head"><div class="grow"><h1>${esc(e.title)}</h1><div class="sub">${fmtLong(e.date)} às ${esc(e.time)}${e.rDate ? ` · ensaio ${fmtShort(e.rDate)} às ${esc(e.rTime || '16:00')}` : ''}</div></div>
       <div class="actions"><button class="btn" data-act="editEvent" data-ev="${e.id}">${ic('edit', 'sm')} Editar culto</button>
       ${e.published ? `<span class="pill ok" style="align-self:center">Publicada</span><button class="btn" data-act="unpublish" data-ev="${e.id}">Voltar para rascunho</button>` : `<button class="btn primary" data-act="publish" data-ev="${e.id}">${ic('send', 'sm')} Publicar escala</button>`}</div></div>
       <div class="grid g2">
@@ -475,6 +511,18 @@
     const f = m.querySelector('input:not([type=checkbox]), textarea, select'); if (f && !opts.noFocus) f.focus();
     return m;
   }
+  // Mostra o erro dentro da janela aberta (e no aviso de baixo), com o detalhe que o banco devolveu
+  function modalError(err) {
+    const msg = errMsg(err);
+    const extra = err && [err.details, err.hint, err.code ? 'código ' + err.code : ''].filter(Boolean).join(' · ');
+    console.error('Painel:', err);
+    toast(msg);
+    const mb = $modal.querySelector('.mb'); if (!mb) return;
+    let box = mb.querySelector('.merr');
+    if (!box) { box = document.createElement('div'); box.className = 'note bad merr'; box.setAttribute('role', 'alert'); mb.prepend(box); }
+    box.innerHTML = `<b>Não deu certo:</b> ${esc(msg)}${extra && extra !== msg ? `<div style="font-size:12px;margin-top:4px;opacity:.85">${esc(extra)}</div>` : ''}`;
+    box.scrollIntoView({ block: 'nearest' });
+  }
   function closeModal() { $modal.innerHTML = ''; if (dirty) render(); }
   function confirmBox(title, text, okLabel, onOk, danger = true) {
     const m = modal(title, `<p style="margin:0">${text}</p>`, `<button class="btn" data-act="close">Cancelar</button><button class="btn ${danger ? 'danger solid' : 'primary'}" id="cf-ok">${esc(okLabel)}</button>`, { noFocus: true });
@@ -482,7 +530,9 @@
   }
 
   function eventForm(e) {
-    const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7));
+    // data sugerida: próximo domingo, ou o primeiro domingo do mês que está aberto na tela
+    let d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7));
+    if (monthKey(month) > monthKey(new Date())) { d = new Date(month); d.setDate(1 + ((7 - d.getDay()) % 7)); }
     const title = e ? e.title : CULTOS[0];
     const custom = !CULTOS.includes(title);
     const m = modal(e ? 'Editar culto' : 'Novo culto', `
@@ -498,15 +548,16 @@
       const date = m.querySelector('#ev-date').value, time = m.querySelector('#ev-time').value, rd = m.querySelector('#ev-rd').value;
       if (!t) { toast('Dê um nome para o culto.'); return; }
       if (!date || !time) { toast('Escolha a data e o horário.'); return; }
-      ev.currentTarget.disabled = true;
+      const btn = ev.currentTarget; btn.disabled = true;
       const data = { title: t, date, time, rehearsal_date: rd || null, rehearsal_time: rd ? (m.querySelector('#ev-rt').value || '16:00') : null };
       try {
         if (e) { await must(sb.from('events').update(data).eq('id', e.id)); closeModal(); toast('Culto salvo.'); await reload(); }
         else {
           const r = await must(sb.from('events').insert(data).select('id').single());
+          month = new Date(parse(date).getFullYear(), parse(date).getMonth(), 1);
           closeModal(); toast('Culto criado. Agora escolha a equipe.'); await reload(); location.hash = '#/escala/' + r.data.id;
         }
-      } catch (err) { ev.currentTarget.disabled = false; toast(errMsg(err)); }
+      } catch (err) { btn.disabled = false; modalError(err); }
     });
   }
 
@@ -551,12 +602,12 @@
       const reh = m.querySelector('#be-reh').checked ? (m.querySelector('#be-rt').value || '16:00') : null;
       const rows = dates().filter((d) => !S.events.some((e) => e.date === d && norm(e.title) === norm(t)))
         .map((d) => ({ title: t, date: d, time, rehearsal_date: reh ? d : null, rehearsal_time: reh }));
-      ev.currentTarget.disabled = true;
+      const btn = ev.currentTarget; btn.disabled = true;
       try {
         await must(sb.from('events').insert(rows));
         closeModal(); month = new Date(parse(rows[0].date).getFullYear(), parse(rows[0].date).getMonth(), 1);
         toast(`${rows.length} culto${rows.length > 1 ? 's criados' : ' criado'}.`); await reload(); location.hash = '#/escalas';
-      } catch (err) { ev.currentTarget.disabled = false; toast(errMsg(err)); }
+      } catch (err) { btn.disabled = false; modalError(err); }
     });
   }
 
@@ -639,7 +690,7 @@
         toast(s ? 'Música salva.' : `“${title}” cadastrada.`);
         closeModal(); await reload();
         if (again) songForm(null);
-      } catch (err) { btn.disabled = false; toast(errMsg(err)); }
+      } catch (err) { btn.disabled = false; modalError(err); }
     };
     m.querySelector('#sf-ok').addEventListener('click', (ev) => save(ev.currentTarget, false));
     const ok2 = m.querySelector('#sf-ok2'); if (ok2) ok2.addEventListener('click', (ev) => save(ev.currentTarget, true));
@@ -813,12 +864,12 @@
     m.querySelector('#im-ok').addEventListener('click', async (ev) => {
       const def = m.querySelector('#im-cat').value.trim() || 'Adoração';
       const rows = items.filter((x) => x.status === 'nova').map((x) => ({ title: x.title.slice(0, 120), key: x.key || 'C', cat: (x.cat || def).slice(0, 40), bpm: x.bpm ? Math.min(300, Math.max(20, x.bpm)) : 80, sig: '4/4', chart: '', media_url: x.media || null }));
-      ev.currentTarget.disabled = true;
+      const btn = ev.currentTarget; btn.disabled = true;
       try {
         for (let i = 0; i < rows.length; i += 200) await must(sb.from('songs').insert(rows.slice(i, i + 200)));
         closeModal(); toast(`${rows.length} música${rows.length > 1 ? 's importadas' : ' importada'}. Abra cada uma para colar a cifra.`);
         songCat = ''; await reload(); location.hash = '#/musicas';
-      } catch (err) { ev.currentTarget.disabled = false; toast(errMsg(err)); }
+      } catch (err) { btn.disabled = false; modalError(err); }
     });
   }
 
@@ -937,7 +988,7 @@
       ]);
     });
     m.querySelector('#ie-ok').addEventListener('click', async (ev) => {
-      ev.currentTarget.disabled = true;
+      const btn = ev.currentTarget; btn.disabled = true;
       let made = 0, upd2 = 0;
       try {
         for (const x of items) {
@@ -957,7 +1008,7 @@
         toast(`Escala importada: ${made} culto${made === 1 ? '' : 's'} novo${made === 1 ? '' : 's'}${upd2 ? `, ${upd2} atualizado${upd2 > 1 ? 's' : ''}` : ''}. Confira e publique.`);
         month = new Date(parse(items[0].date).getFullYear(), parse(items[0].date).getMonth(), 1);
         await reload(); location.hash = '#/escalas';
-      } catch (err) { ev.currentTarget.disabled = false; toast(errMsg(err)); await reload(); }
+      } catch (err) { btn.disabled = false; modalError(err); await reload(); }
     });
   }
 
@@ -1019,6 +1070,8 @@
     logout: async () => { await sb.auth.signOut(); },
     month: (el) => { const d = Number(el.dataset.d); const n = new Date(); month = d ? new Date(month.getFullYear(), month.getMonth() + d, 1) : new Date(n.getFullYear(), n.getMonth(), 1); render(); },
     newEvent: () => eventForm(null),
+    goMonth: (el) => { const [y, m] = el.dataset.ym.split('-').map(Number); month = new Date(y, m - 1, 1); render(); },
+    vista: (el) => { vista = el.dataset.v; try { localStorage.setItem('painel-vista', vista); } catch (e) { /* ok */ } render(); },
     editEvent: (el) => eventForm(event(el.dataset.ev)),
     bulkEvents,
     importEscalas,

@@ -135,6 +135,7 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .empty { padding: 28px; text-align: center; color: var(--muted); }
 .note { background: var(--brand-soft); color: var(--brand-strong); border-radius: 10px; padding: 10px 12px; }
 .note.warn { background: var(--warn-soft); color: var(--warn); }
+.note.bad { background: var(--danger-soft); color: var(--danger); }
 
 /* Grade de escalas */
 .grade { border-collapse: separate; border-spacing: 0; width: 100%; }
@@ -192,3 +193,48 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .pw input { padding-right: 44px; }
 .pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); border-radius: 8px; cursor: pointer; }
 .pw-eye:hover { color: var(--ink); }
+
+/* Navegação por mês e cartões de culto */
+.side .quick { margin: 0 4px 12px; }
+.crumbs { display: flex; align-items: center; gap: 8px; margin-bottom: -8px; }
+.crumbs > a:first-child { color: var(--muted); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
+.crumbs > a:first-child:hover { color: var(--brand); }
+.crumbs .btn { text-decoration: none; color: var(--ink); }
+.months { display: flex; align-items: center; gap: 8px; }
+.mstrip { display: flex; gap: 8px; overflow-x: auto; flex: 1; padding: 2px; }
+.mchip { flex: 1 0 104px; display: grid; gap: 1px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.mchip b { font-size: 15px; }
+.mchip small { color: var(--muted); font-size: 11px; }
+.mchip span { color: var(--muted); font-size: 12px; }
+.mchip:hover { border-color: #BFDABF; }
+.mchip.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.mchip.on span, .mchip.on small { color: rgba(255, 255, 255, .85); }
+.ecards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+.ecard { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 10px; align-content: start; }
+.ecard.past { opacity: .6; }
+.ecard .etop { display: flex; gap: 12px; align-items: center; text-decoration: none; color: inherit; }
+.ecard .et { font-weight: 700; font-size: 16px; }
+.edate { width: 52px; flex: none; border-radius: 12px; background: var(--brand-soft); color: var(--brand-strong); display: grid; justify-items: center; padding: 6px 0; line-height: 1.1; }
+.edate b { font-size: 20px; }
+.edate span { font-size: 11px; text-transform: uppercase; font-weight: 600; }
+.bar { height: 6px; border-radius: 99px; background: var(--accent-soft); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--brand); border-radius: 99px; }
+.eteam { display: flex; flex-wrap: wrap; gap: 6px; }
+.tm { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 99px; background: var(--bg); font-size: 13px; line-height: 1.1; }
+.tm .avatar { width: 24px; height: 24px; font-size: 10px; }
+.tm small { display: block; color: var(--muted); font-size: 11px; }
+.tm.confirmado { background: var(--brand-soft); }
+.tm.indisponivel, .tm.troca { background: var(--danger-soft); }
+.eact { display: flex; gap: 8px; margin-top: 2px; }
+.eact .btn { text-decoration: none; color: inherit; }
+.eact .btn.primary { color: var(--on-brand); }
+.ecard.add { border-style: dashed; place-items: center; align-content: center; min-height: 180px; color: var(--brand); cursor: pointer; font: inherit; }
+.ecard.add:hover { background: var(--brand-soft); }
+.empty-big { padding: 32px; text-align: center; display: grid; gap: 6px; }
+.empty-big .eb-t { font-size: 18px; font-weight: 700; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 14px; }
+.tile { display: grid; justify-items: center; gap: 6px; padding: 22px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); text-align: center; }
+.tile svg { width: 28px; height: 28px; color: var(--brand); }
+.tile b { font-size: 15px; }
+.tile span { color: var(--muted); font-size: 13px; }
+.tile:hover { border-color: var(--brand); background: var(--brand-soft); }
