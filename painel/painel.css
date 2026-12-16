@@ -237,3 +237,28 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tile b { font-size: 15px; }
 .tile span { color: var(--muted); font-size: 13px; }
 .tile:hover { border-color: var(--brand); background: var(--brand-soft); }
+
+/* Equipe */
+.covs { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.cov { background: var(--brand-soft); border-radius: 12px; padding: 10px 12px; display: grid; }
+.cov b { font-size: 20px; color: var(--brand-strong); }
+.cov span { font-size: 12px; color: var(--muted); }
+.cov.none { background: var(--warn-soft); }
+.cov.none b { color: var(--warn); }
+.pcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; }
+.pcard { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 14px; align-content: start; }
+.ptop { display: flex; gap: 12px; align-items: center; }
+.ptop .avatar { width: 44px; height: 44px; font-size: 14px; }
+.pn { font-weight: 700; font-size: 16px; }
+.lvl { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px; white-space: nowrap; background: var(--accent-soft); color: var(--muted); }
+.lvl.admin { background: var(--brand); color: #fff; }
+.lvl.sched { background: var(--brand-soft); color: var(--brand-strong); }
+.skill { display: inline-flex; align-items: center; gap: 4px; border: 1px dashed #CCD3CB; background: none; color: var(--muted); border-radius: 99px; padding: 4px 11px; font-size: 13px; font-weight: 500; }
+.skill:hover { border-color: var(--brand); color: var(--brand); }
+.skill.on { border: 1px solid var(--brand); background: var(--brand); color: #fff; font-weight: 600; }
+.skill.on svg { width: 13px; height: 13px; stroke-width: 2.6; }
+.seg.perm { display: flex; }
+.seg.perm button { flex: 1; font-size: 13px; }
+.seg.perm button:disabled { cursor: default; }
+.seg.perm button.on { background: var(--brand); color: #fff; }
+.pfoot { display: flex; gap: 8px; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 12px; }

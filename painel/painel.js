@@ -1049,30 +1049,54 @@
     if (error) throw error;
     inviteCode = data; return data;
   }
+  // junta períodos de indisponibilidade que se sobrepõem, por pessoa (só o que ainda não passou)
+  function unavailByPerson() {
+    const t = todayISO(), out = {};
+    S.unavail.filter((u) => u.to >= t).sort((a, b) => a.from.localeCompare(b.from)).forEach((u) => {
+      const list = out[u.pid] || (out[u.pid] = []);
+      const last = list[list.length - 1];
+      if (last && u.from <= addDays(last.to, 1)) { if (u.to > last.to) last.to = u.to; if (u.reason && !last.reasons.includes(u.reason)) last.reasons.push(u.reason); }
+      else list.push({ from: u.from, to: u.to, reasons: u.reason ? [u.reason] : [] });
+    });
+    return out;
+  }
+  const rangeTxt = (r) => (r.from === r.to ? fmtShort(r.from) : `${fmtShort(r.from)} a ${fmtShort(r.to)}`);
   function viewEquipe() {
     if (!inviteCode) after.push(() => ensureCode().then(() => { const el = document.getElementById('inv-code'); if (el) el.textContent = inviteCode; }).catch(() => {}));
-    const t = todayISO();
-    const un = S.unavail.filter((u) => u.to >= t).sort((a, b) => a.from.localeCompare(b.from));
-    const ym = t.slice(0, 7);
-    return `<div class="head"><div class="grow"><h1>Equipe</h1><div class="sub">${S.people.length} pessoa${S.people.length === 1 ? '' : 's'} no ministério. Marque as funções de cada um: é isso que aparece primeiro ao montar a escala.</div></div></div>
+    const t = todayISO(), ym = t.slice(0, 7);
+    const un = unavailByPerson();
+    const people = S.people.slice().sort((a, b) => (b.leader - a.leader) || (b.sched - a.sched) || a.name.localeCompare(b.name, 'pt'));
+    const level = (p) => (p.leader ? 'admin' : p.sched ? 'sched' : 'membro');
+    const coverage = SKILLS.map(([k, l]) => { const ps = S.people.filter((p) => p.skills.includes(k)); return `<div class="cov ${ps.length ? '' : 'none'}" title="${esc(ps.map((p) => p.name).join(', ') || 'Ninguém')}"><b>${ps.length}</b><span>${l}</span></div>`; }).join('');
+    const card = (p) => {
+      const me0 = p.id === session.user.id, lv = level(p), u = un[p.id] || [];
+      const now = u.find((r) => r.from <= t && t <= r.to);
+      const n = S.events.filter((e) => e.date.slice(0, 7) === ym && Object.values(e.team).some((x) => x.pid === p.id)).length;
+      return `<div class="pcard">
+        <div class="ptop">${avatar(p)}<div class="grow"><div class="pn">${esc(p.name)}${me0 ? ' <span class="muted" style="font-weight:400">(você)</span>' : ''}</div>
+          <div class="muted" style="font-size:12px">${n} escala${n === 1 ? '' : 's'} em ${MOL[parse(t).getMonth()].toLowerCase()}${now ? ` · <span style="color:var(--danger)">indisponível até ${fmtShort(now.to)}</span>` : ''}</div></div>
+          <span class="lvl ${lv}">${lv === 'admin' ? 'Administrador' : lv === 'sched' ? 'Monta escala' : 'Membro'}</span></div>
+        <div><div class="lbl" style="margin-bottom:6px">Funções</div><div class="chips">${SKILLS.map(([k, l]) => { const on = p.skills.includes(k); return `<button class="skill ${on ? 'on' : ''}" data-act="skill" data-id="${p.id}" data-skill="${k}" aria-pressed="${on}">${on ? ic('check', 'sm') : ''}${l}</button>`; }).join('')}</div></div>
+        <div><div class="lbl" style="margin-bottom:6px">Permissão</div>
+          <div class="seg perm" role="radiogroup" aria-label="Permissão de ${esc(p.name)}">${[['membro', 'Membro'], ['sched', 'Monta escala'], ['admin', 'Administrador']].map(([k, l]) => `<button role="radio" aria-checked="${lv === k}" class="${lv === k ? 'on' : ''}" data-act="perm" data-id="${p.id}" data-v="${k}" ${me0 ? 'disabled title="Você não pode mudar a sua própria permissão"' : ''}>${l}</button>`).join('')}</div></div>
+        ${me0 ? '' : `<div class="pfoot"><button class="btn sm" data-act="tempPw" data-id="${p.id}">Senha temporária</button><button class="btn sm danger" data-act="rmMember" data-id="${p.id}">Remover</button></div>`}
+      </div>`;
+    };
+    const unRows = Object.keys(un).map((pid) => ({ p: person(pid), rs: un[pid] })).filter((x) => x.p).sort((a, b) => a.rs[0].from.localeCompare(b.rs[0].from));
+    return `<div class="head"><div class="grow"><h1>Equipe</h1><div class="sub">${S.people.length} pessoa${S.people.length === 1 ? '' : 's'} no ministério. Clique nas funções para marcar o que cada um faz: é isso que aparece primeiro ao montar a escala.</div></div></div>
+      <div class="card"><div class="ch"><h2>Quem faz o quê</h2><span class="muted" style="font-size:12px">pessoas por função · passe o mouse para ver os nomes</span></div><div class="cb"><div class="covs">${coverage}</div></div></div>
       <div class="grid g2">
         <div class="card"><div class="ch"><h2>Convidar pessoas</h2></div><div class="cb" style="display:grid;gap:10px">
           <div class="muted">Cada pessoa cria a própria conta no app com este código:</div>
           <div class="code" id="inv-code">${inviteCode ? esc(inviteCode) : '······'}</div>
           <div class="toolbar"><button class="btn primary" data-act="copyInvite">${ic('copy', 'sm')} Copiar convite para o WhatsApp</button><button class="btn" data-act="newCode">Gerar outro código</button></div>
         </div></div>
-        <div class="card"><div class="ch"><h2>Indisponibilidades</h2><span class="muted" style="font-size:12px">marcadas por cada um no app</span></div>
-          ${un.length ? `<div class="tscroll" style="max-height:220px"><table class="t"><tbody>${un.map((u) => { const p = person(u.pid); return p ? `<tr><td><span class="person">${avatar(p)}${esc(p.name)}</span></td><td>${u.from === u.to ? fmtShort(u.from) : `${fmtShort(u.from)} a ${fmtShort(u.to)}`}</td><td class="muted">${esc(u.reason)}</td></tr>` : ''; }).join('')}</tbody></table></div>` : '<div class="empty">Ninguém marcou indisponibilidade.</div>'}
+        <div class="card"><div class="ch"><h2>Indisponíveis</h2><span class="muted" style="font-size:12px">de hoje em diante, marcado por cada um no app</span></div>
+          ${unRows.length ? `<div class="tscroll" style="max-height:240px"><table class="t"><tbody>${unRows.map((x) => `<tr><td style="width:40%"><span class="person">${avatar(x.p)}<b>${esc(x.p.name)}</b></span></td><td>${x.rs.map((r) => `<div>${rangeTxt(r)}${r.from <= t ? ' <span class="pill bad">agora</span>' : ''}${r.reasons.length ? ` <span class="muted">· ${esc(r.reasons.join(', '))}</span>` : ''}</div>`).join('')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Ninguém marcou indisponibilidade.</div>'}
         </div>
       </div>
-      <div class="card tscroll"><table class="t"><thead><tr><th>Pessoa</th><th>Funções (clique para marcar)</th><th>Administrador</th><th>Monta escala</th><th class="num">Escalas no mês</th><th></th></tr></thead><tbody>
-      ${S.people.map((p) => `<tr><td><span class="person">${avatar(p)}<span><b>${esc(p.name)}</b>${p.id === session.user.id ? ' <span class="muted">(você)</span>' : ''}</span></span></td>
-        <td><div class="chips">${SKILLS.map(([k, l]) => `<button class="chip ${p.skills.includes(k) ? 'on' : ''}" data-act="skill" data-id="${p.id}" data-skill="${k}" aria-pressed="${p.skills.includes(k)}">${l}</button>`).join('')}</div></td>
-        <td><label class="check"><input type="checkbox" data-leader="${p.id}" ${p.leader ? 'checked' : ''} aria-label="${esc(p.name)} é administrador"></label></td>
-        <td><label class="check"><input type="checkbox" data-sched="${p.id}" ${p.sched || p.leader ? 'checked' : ''} ${p.leader ? 'disabled title="O administrador já monta escala"' : ''} aria-label="${esc(p.name)} pode montar escala"></label></td>
-        <td class="num">${S.events.filter((e) => e.date.slice(0, 7) === ym && Object.values(e.team).some((x) => x.pid === p.id)).length}</td>
-        <td style="white-space:nowrap">${p.id !== session.user.id ? `<button class="btn sm" data-act="tempPw" data-id="${p.id}">Senha temporária</button> <button class="btn sm danger" data-act="rmMember" data-id="${p.id}">Remover</button>` : ''}</td></tr>`).join('')}
-      </tbody></table></div>`;
+      <div class="pcards">${people.map(card).join('')}</div>
+      <p class="muted" style="margin:0;font-size:13px"><b>Membro</b>: vê tudo, confirma a própria escala e marca quando não pode. <b>Monta escala</b>: cria cultos, escala a equipe e publica. <b>Administrador</b>: faz tudo, inclusive avisos, equipe e o repertório de qualquer ministro. Quem tem a função <b>Ministro(a)</b> cuida do próprio repertório e das músicas dos cultos em que ministra.</p>`;
   }
 
   /* ---------------- Ações ---------------- */
@@ -1156,6 +1180,22 @@
       const p = person(el.dataset.id), k = el.dataset.skill;
       const skills = p.skills.includes(k) ? p.skills.filter((x) => x !== k) : p.skills.concat(k);
       act(() => must(sb.from('members').update({ skills }).eq('id', p.id)));
+    },
+    perm: (el) => {
+      const p = person(el.dataset.id), v = el.dataset.v;
+      const cur = p.leader ? 'admin' : p.sched ? 'sched' : 'membro';
+      if (v === cur) return;
+      const go = () => act(async () => {
+        const { error } = await sb.from('members').update({ is_leader: v === 'admin', can_schedule: v !== 'membro' }).eq('id', p.id);
+        if (!error) return;
+        // banco ainda sem a coluna can_schedule (migração da hierarquia não aplicada)
+        if (/can_schedule/i.test(error.message || '') && v !== 'sched') return must(sb.from('members').update({ is_leader: v === 'admin' }).eq('id', p.id));
+        if (/can_schedule/i.test(error.message || '')) throw new Error('"Monta escala" só funciona depois de atualizar o banco (arquivo supabase/migrations/20261216_hierarquia.sql).');
+        throw error;
+      },
+        v === 'admin' ? `${first(p)} agora é administrador.` : v === 'sched' ? `${first(p)} agora monta escala.` : `${first(p)} agora é membro.`);
+      if (v === 'admin') confirmBox(`Tornar ${first(p)} administrador?`, 'Administrador faz tudo no ministério: escalas, avisos, equipe, senhas e remover pessoas.', 'Tornar administrador', go, false);
+      else go();
     },
     copyInvite: async () => { try { copyText(inviteText(await ensureCode()), 'Convite copiado. Cole no grupo do louvor.'); } catch (e) { toast(errMsg(e)); } },
     newCode: () => confirmBox('Gerar outro código?', 'O código atual para de funcionar. Quem já tem conta continua entrando normalmente.', 'Gerar', async () => {
