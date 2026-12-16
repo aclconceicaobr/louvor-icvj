@@ -62,7 +62,7 @@
   const FLAT_KEYS = ['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb'];
   const noteIdx = (n) => { const i = SH.indexOf(n); return i >= 0 ? i : FL.indexOf(n); };
   const shift = (n, st, flat) => { const i = noteIdx(n); return i < 0 ? n : (flat ? FL : SH)[(i + st + 120) % 12]; };
-  const CHORD = /^([A-G][#b]?)((?:m|maj|min|dim|aug|sus|add|[0-9]|\+|°|º|\(|\)|M)*)(?:\/([A-G][#b]?))?$/;
+  const CHORD = /^([A-G][#b]?)((?:m|maj|min|dim|aug|sus|add|[0-9]|\+|-|°|º|\(|\)|M|[#b/](?=[0-9]))*)(?:\/([A-G][#b]?))?$/;
   const isChord = (tok) => CHORD.test(tok);
   const trChord = (c, st, flat) => c.replace(CHORD, (m, r, q, b) => shift(r, st, flat) + q + (b ? '/' + shift(b, st, flat) : ''));
   const semis = (from, to) => (noteIdx(to) - noteIdx(from) + 12) % 12;
@@ -75,6 +75,23 @@
     const i = noteIdx(n);
     return i < 0 ? null : ALL_KEYS[i];
   };
+
+  /* ---------------- Cifra Club ---------------- */
+  // O Cifra Club não tem API: guardamos só o link da página da música e abrimos lá, já no tom pedido.
+  // O site aceita #key=N no endereço, com N = tom contado em semitons a partir de Lá (A=0, Bb=1 … G#=11). Testado em dez/2026.
+  const ccClean = (u) => {
+    try {
+      const x = new URL(String(u || '').trim());
+      if (!/^https?:$/.test(x.protocol) || !/(^|\.)cifraclub\.com(\.br)?$/i.test(x.hostname) || x.pathname.length < 3) return null;
+      return 'https://' + x.hostname.replace(/^m\./, 'www.') + x.pathname;
+    } catch (e) { return null; }
+  };
+  const ccLink = (url, key) => {
+    const base = ccClean(url); if (!base) return '';
+    const r = String(key || '').match(/^([A-G][#b]?)/); const i = r ? noteIdx(r[1]) : -1;
+    return i < 0 ? base : base + '#key=' + ((i - 9 + 12) % 12);
+  };
+  const ccSearch = (title) => 'https://www.cifraclub.com.br/?q=' + encodeURIComponent(title);
   function transposeLine(line, st, flat) {
     let out = '';
     line.replace(/\S+/g, (tok, pos) => {
@@ -103,7 +120,7 @@
     let key = null;
     const out = [];
     const SECT = /^(intro|introdução|verso|estrofe|primeira parte|segunda parte|terceira parte|pré[- ]?refrão|refrão|coro|ponte|final|solo|interlúdio|tag|outro)(\s*\d+)?\s*:?$/i;
-    String(text).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/ /g, ' ').split('\n').forEach((raw) => {
+    String(text).replace(/\r\n?/g, '\n').replace(/[\u200b\u200c\u200d\ufeff]/g, '').replace(/\t/g, '    ').replace(/ /g, ' ').split('\n').forEach((raw) => {
       const line = raw.replace(/\s+$/, '');
       const t = line.trim();
       const tom = t.match(/^tom:\s*([A-G][#b]?)/i);
@@ -141,6 +158,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const P = {
+    ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
     cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
     music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
@@ -220,7 +238,9 @@
     }).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     S = {
       people: members.map((m) => ({ sched: !!m.can_schedule, id: m.id, name: m.name, ini: m.ini, photo: m.avatar_url || '', skills: m.skills || [], fem: m.fem, leader: !!m.is_leader })),
-      songs: songs.map((s) => ({ id: s.id, title: s.title, cat: s.cat || '', bpm: s.bpm, key: s.key || 'C', sig: s.sig || '4/4', chart: s.chart || '', media: s.media_url || '' })),
+      songs: songs.map((s) => ({ id: s.id, title: s.title, cat: s.cat || '', bpm: s.bpm, key: s.key || 'C', sig: s.sig || '4/4', chart: s.chart || '', media: s.media_url || '', cc: s.cifraclub_url || '' })),
+      // a coluna songs.cifraclub_url vem da atualização supabase/migrations/20261216_cifraclub.sql
+      ccReady: !songs.length || 'cifraclub_url' in songs[0],
       events: evs,
       unavail: unav.map((u) => ({ id: u.id, pid: u.member_id, from: u.from_date, to: u.to_date, reason: u.reason || '' })),
       notices: notices.map((n) => ({ id: n.id, text: n.text, author: n.author_name || 'Líder do louvor', at: Date.parse(n.created_at) })),
@@ -286,6 +306,7 @@
         <a class="btn primary" href="../">Abrir o app</a><button type="button" class="btn" data-act="logout">Sair</button></form></div>`;
       return;
     }
+    if (/^#\/cifraclub\//.test(location.hash)) { receiveCc(); return; }
     const h = location.hash || '#/';
     const [, sec, id] = h.split('/');
     let body;
@@ -496,7 +517,7 @@
         </div>
         <div class="card"><div class="ch"><h2>Repertório</h2><span class="muted" style="font-size:13px">${e.setlist.length} música${e.setlist.length === 1 ? '' : 's'}</span></div>
           <div class="cb" style="display:grid;gap:12px">
-            ${e.setlist.length ? `<div class="setlist">${e.setlist.map((x, i) => { const s = song(x.songId); return `<div class="it"><span class="n">${i + 1}</span><div><b>${s ? esc(s.title) : '<span class="muted">Música removida</span>'}</b><div class="muted" style="font-size:12px">${s ? esc(s.cat) : ''}</div></div>
+            ${e.setlist.length ? `<div class="setlist">${e.setlist.map((x, i) => { const s = song(x.songId); return `<div class="it"><span class="n">${i + 1}</span><div><b>${s ? esc(s.title) : '<span class="muted">Música removida</span>'}</b><div class="muted" style="font-size:12px">${s ? esc(s.cat) : ''}${s && s.cc ? ` · <a href="${esc(ccLink(s.cc, x.key))}" target="_blank" rel="noopener" title="Abrir no Cifra Club em ${esc(x.key)}">Cifra Club ${ic('ext', 'sm')}</a>` : ''}</div></div>
               <select data-setkey="${i}" data-ev="${e.id}" aria-label="Tom">${ALL_KEYS.map((k) => `<option ${k === x.key ? 'selected' : ''}>${k}</option>`).join('')}</select>
               <select data-setlead="${i}" data-ev="${e.id}" aria-label="Quem ministra" title="Quem ministra esta música">${leadOpts(x.lead).map((p) => `<option value="${p.id}" ${p.id === x.lead ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
               <div style="display:flex;gap:2px"><button class="btn icon" data-act="setMove" data-ev="${e.id}" data-i="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Subir">↑</button><button class="btn icon" data-act="setMove" data-ev="${e.id}" data-i="${i}" data-d="1" ${i < e.setlist.length - 1 ? '' : 'disabled'} aria-label="Descer">↓</button><button class="btn icon danger" data-act="setRm" data-ev="${e.id}" data-i="${i}" aria-label="Tirar">${ic('x', 'sm')}</button></div></div>`; }).join('')}</div>` : '<div class="muted">Nenhuma música ainda.</div>'}
@@ -636,6 +657,7 @@
       '': ['Todas', () => true],
       sem: ['Sem cifra', (s) => !s.chart.trim()],
       ouvir: ['Sem link para ouvir', (s) => !s.media],
+      ...(S.ccReady ? { cc: ['Sem link do Cifra Club', (s) => !s.cc] } : {}),
       nunca: ['Nunca tocadas', (s) => !playCount(s.id)],
     };
     const inCat = (s) => !songCat || s.cat === songCat;
@@ -653,7 +675,7 @@
       return `<button class="fchip ${songFlt === k ? 'on' : ''} ${warn ? 'warn' : ''}" data-act="songFlt" data-v="${k}"><b>${n}</b> ${l}</button>`;
     }).join('');
     return `<div class="head"><div class="grow"><h1>Músicas</h1><div class="sub">${S.songs.length} música${S.songs.length === 1 ? '' : 's'} no repertório do ministério. Clique numa música para editar, ver a cifra ou remover.</div></div>
-      <div class="actions"><button class="btn" data-act="importSongs">${ic('upload', 'sm')} Importar planilha</button><button class="btn primary" data-act="newSong">${ic('plus', 'sm')} Nova música</button></div></div>
+      <div class="actions"><button class="btn" data-act="ccHelp">${ic('ext', 'sm')} Trazer do Cifra Club</button><button class="btn" data-act="importSongs">${ic('upload', 'sm')} Importar planilha</button><button class="btn primary" data-act="newSong">${ic('plus', 'sm')} Nova música</button></div></div>
       <div class="fchips" role="group" aria-label="Mostrar">${chips}</div>
       <div class="toolbar">
         <input type="search" id="song-q" placeholder="Buscar pelo nome…" value="${esc(songQ)}" aria-label="Buscar música">
@@ -666,7 +688,7 @@
         ${list.map((s) => { const who = singers(s.id), n = playCount(s.id); return `<tr class="clickable" data-act="editSong" data-song="${s.id}" title="Clique para editar">
           <td><div class="cell-title">${esc(s.title)}</div><div class="muted sm">${esc(s.cat)}</div></td>
           <td><span class="keyb">${esc(s.key)}</span></td><td class="num muted">${s.bpm || ''}</td>
-          <td>${s.chart.trim() ? `<span class="pill ok">${ic('check', 'sm')} Tem</span>` : '<span class="pill warn">Falta</span>'}</td>
+          <td>${s.chart.trim() ? `<span class="pill ok">${ic('check', 'sm')} Tem</span>` : '<span class="pill warn">Falta</span>'}${s.cc ? ` <a class="pill link" href="${esc(ccLink(s.cc, s.key))}" target="_blank" rel="noopener" data-stop title="Abrir no Cifra Club">${ic('ext', 'sm')} Cifra Club</a>` : ''}</td>
           <td>${s.media ? `<a class="pill link" href="${esc(s.media)}" target="_blank" rel="noopener" data-stop>${ic('play', 'sm')} Ouvir</a>` : '<span class="muted">—</span>'}</td>
           ${showWho ? `<td>${who.length ? `<div class="whos">${who.slice(0, 4).map((p) => `<span class="who" title="${esc(p.name)}${repKey(p.id, s.id) ? ' · tom ' + esc(repKey(p.id, s.id)) : ''}">${esc(first(p))}${repKey(p.id, s.id) ? ` <small>${esc(repKey(p.id, s.id))}</small>` : ''}</span>`).join('')}${who.length > 4 ? `<span class="muted">+${who.length - 4}</span>` : ''}</div>` : '<span class="muted">—</span>'}</td>` : ''}
           <td>${n ? `<b>${n}×</b> <span class="muted">· última ${fmtShort(lp[s.id])}</span>` : '<span class="muted">Nunca tocada</span>'}</td>
@@ -675,7 +697,8 @@
       </div>`;
   }
 
-  function songForm(s) {
+  // pre (opcional): dados trazidos pelo botão "Enviar para o Louvor ICVJ" { title, chart, cc }
+  function songForm(s, pre) {
     const allCats = cats();
     const m = modal(s ? 'Editar música' : 'Nova música', `<div class="editor">
       <div style="display:grid;gap:12px">
@@ -686,8 +709,10 @@
         <div class="row2"><div class="field"><label for="sf-bpm">BPM</label><input id="sf-bpm" type="number" min="20" max="300" value="${s ? s.bpm || 80 : 80}"></div>
           <div class="field"><label for="sf-sig">Compasso</label><select id="sf-sig">${['4/4', '3/4', '6/8', '2/4'].map((x) => `<option ${s && s.sig === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
         <div class="field"><label for="sf-media">Link para ouvir (YouTube, Spotify ou MP3)</label><input id="sf-media" type="url" value="${s ? esc(s.media) : ''}" placeholder="https://youtu.be/…"></div>
+        <div class="field"><label for="sf-cc">Link do Cifra Club</label><div class="toolbar" style="flex-wrap:nowrap"><input id="sf-cc" type="url" value="${esc(pre && pre.cc ? pre.cc : s ? s.cc : '')}" placeholder="https://www.cifraclub.com.br/artista/musica/" style="flex:1"><button type="button" class="btn sm" id="sf-find">${ic('search', 'sm')} Procurar</button><button type="button" class="btn sm" id="sf-ccopen" title="Abrir o link no Cifra Club">${ic('ext', 'sm')} Abrir</button></div>
+          <div class="muted" style="font-size:12px;margin-top:4px">${S.ccReady ? 'Procure a música no Cifra Club, escolha a versão e cole aqui o endereço da página. No app aparece o botão “Cifra Club”, que abre já no tom do culto.' : 'Para guardar este link, rode no Supabase a atualização <b>supabase/migrations/20261216_cifraclub.sql</b>.'}</div></div>
         <div class="field"><label for="sf-chart">Cifra</label><textarea id="sf-chart" class="mono" rows="16" spellcheck="false" placeholder="Cole aqui a cifra copiada do site. Acordes na linha de cima da letra; seções entre colchetes, ex.: [Refrão]">${s ? esc(s.chart) : ''}</textarea></div>
-        <div class="toolbar"><button type="button" class="btn sm" id="sf-find">${ic('search', 'sm')} Procurar cifra no Cifra Club</button><button type="button" class="btn sm" id="sf-tidy">${ic('wand', 'sm')} Organizar cifra</button></div>
+        <div class="toolbar"><button type="button" class="btn sm" id="sf-tidy">${ic('wand', 'sm')} Organizar cifra</button></div>
       </div>
       <div style="display:grid;gap:8px"><div class="toolbar"><span class="lbl">Prévia no tom</span><select id="sf-pv" style="width:auto">${ALL_KEYS.map((k) => `<option>${k}</option>`).join('')}</select></div><div class="preview" id="sf-prev"></div></div>
     </div>`, `${s && isLeader ? `<button class="btn danger left" data-act="delSong" data-song="${s.id}">${ic('trash', 'sm')} Remover</button>` : ''}<button class="btn" data-act="close">Cancelar</button>${s ? '' : '<button class="btn" id="sf-ok2">Salvar e cadastrar outra</button>'}<button class="btn primary" id="sf-ok">Salvar</button>`, { wide: true });
@@ -705,8 +730,18 @@
     m.querySelector('#sf-find').addEventListener('click', () => {
       const t = m.querySelector('#sf-title').value.trim();
       if (!t) { toast('Escreva o nome da música primeiro.'); return; }
-      window.open('https://www.google.com/search?q=' + encodeURIComponent('cifra ' + t + ' site:cifraclub.com.br'), '_blank', 'noopener');
+      window.open(ccSearch(t), '_blank', 'noopener');
     });
+    m.querySelector('#sf-ccopen').addEventListener('click', () => {
+      const u = ccClean(m.querySelector('#sf-cc').value);
+      if (!u) { toast('Cole primeiro o link de uma página do Cifra Club.'); return; }
+      window.open(ccLink(u, key.value), '_blank', 'noopener');
+    });
+    if (pre) {
+      if (pre.title && !s) m.querySelector('#sf-title').value = pre.title;
+      if (pre.chart) { const r = cleanChart(pre.chart); ta.value = r.chart; if (r.key) key.value = r.key; draw(); }
+      toast(s ? `Cifra nova de “${s.title}” carregada. Confira e clique em Salvar.` : 'Cifra trazida do Cifra Club. Confira o tom e clique em Salvar.');
+    }
     if (!s) m.querySelector('#sf-title').addEventListener('input', (ev) => {
       const q = norm(ev.target.value);
       const hits = q.length < 3 ? [] : S.songs.filter((x) => norm(x.title).includes(q)).slice(0, 3);
@@ -717,7 +752,10 @@
       if (!title) { toast('Dê um título para a música.'); return; }
       const media = m.querySelector('#sf-media').value.trim();
       if (media && !/^https?:\/\/\S+$/.test(media)) { toast('O link para ouvir precisa começar com https://'); return; }
+      const ccRaw = m.querySelector('#sf-cc').value.trim(), cc = ccClean(ccRaw);
+      if (ccRaw && !cc) { toast('O link do Cifra Club precisa ser de uma página do cifraclub.com.br.'); return; }
       const data = { title, cat: m.querySelector('#sf-cat').value.trim() || 'Adoração', key: key.value, bpm: Math.min(300, Math.max(20, Number(m.querySelector('#sf-bpm').value) || 80)), sig: m.querySelector('#sf-sig').value, chart: ta.value, media_url: media || null };
+      if (S.ccReady) data.cifraclub_url = cc;
       btn.disabled = true;
       try {
         if (s) await must(sb.from('songs').update(data).eq('id', s.id)); else await must(sb.from('songs').insert(data));
@@ -728,6 +766,46 @@
     };
     m.querySelector('#sf-ok').addEventListener('click', (ev) => save(ev.currentTarget, false));
     const ok2 = m.querySelector('#sf-ok2'); if (ok2) ok2.addEventListener('click', (ev) => save(ev.currentTarget, true));
+  }
+
+  /* ---------------- Botão "Enviar para o Louvor ICVJ" (favorito do navegador) ----------------
+     Quem monta o repertório abre a cifra no Cifra Club, clica no favorito e a cifra que está na tela
+     (no tom que está na tela) abre aqui no formulário da música, para conferir e salvar. É o mesmo que
+     copiar e colar, uma música por vez: nada é baixado em massa nem pelo servidor.
+     A cifra vai no fim do endereço (depois do #), que não é enviado a servidor nenhum. */
+  function ccBookmarklet() {
+    const src = `(function(){var p=document.querySelector('pre');if(!/(^|\\.)cifraclub\\.com(\\.br)?$/.test(location.hostname)||!p||!p.textContent.trim()){alert('Abra a página de uma cifra no Cifra Club e clique de novo.');return}`
+      + `var t='';document.querySelectorAll('script[type="application/ld+json"]').forEach(function(s){try{var j=JSON.parse(s.textContent);if(j['@type']==='MusicComposition'&&j.name)t=j.name}catch(e){}});`
+      + `if(!t){var h=document.querySelector('h1');t=h?h.textContent.split('(')[0].trim():''}`
+      + `var b=document.querySelector('[data-anchor="--chord-tone"]'),k=b?b.textContent:'',f=k.match(/forma de ([A-G][#b]?)/);k=f?f[1]:k.split(' ')[0];`
+      + `window.open(${JSON.stringify(location.origin + location.pathname)}+'#/cifraclub/'+encodeURIComponent(JSON.stringify({t:t,k:k,u:location.origin+location.pathname,c:p.textContent})),'_blank')})()`;
+    return 'javascript:' + encodeURIComponent(src);
+  }
+  function ccHelp() {
+    const m = modal('Trazer cifras do Cifra Club', `<div style="display:grid;gap:14px;max-width:560px">
+      <p style="margin:0">Com este botão, a cifra que você está vendo no Cifra Club vem direto para cá, sem copiar e colar. Funciona no computador (Chrome, Edge, Firefox ou Safari).</p>
+      <div><b>1. Instale uma vez:</b> arraste o botão verde abaixo até a barra de favoritos do navegador. Se a barra não aparece, aperte Ctrl+Shift+B (no Mac, Cmd+Shift+B).</div>
+      <div style="text-align:center;padding:8px"><a class="btn primary" id="cc-bm" style="text-decoration:none" href="${esc(ccBookmarklet())}" title="Arraste para a barra de favoritos">${ic('send', 'sm')} Enviar para o Louvor ICVJ</a></div>
+      <div><b>2. Use:</b> abra a música no Cifra Club, escolha a versão e o tom, e clique em <b>Enviar para o Louvor ICVJ</b> nos favoritos. O painel abre com a música preenchida (ou com a música que já existe aqui, com a cifra nova). Confira e clique em Salvar.</div>
+      <div class="muted" style="font-size:13px">A cifra continua sendo do Cifra Club e de quem a escreveu. Use só para o ministério, uma música por vez, como faria copiando e colando.</div>
+      <div class="toolbar"><a class="btn" style="text-decoration:none" href="https://www.cifraclub.com.br/" target="_blank" rel="noopener">${ic('ext', 'sm')} Abrir o Cifra Club</a></div>
+    </div>`, '<button class="btn primary" data-act="close">Entendi</button>', { noFocus: true });
+    m.querySelector('#cc-bm').addEventListener('click', (ev) => { ev.preventDefault(); toast('Arraste este botão para a barra de favoritos. Depois clique nele numa página de cifra do Cifra Club.'); });
+  }
+  function receiveCc() {
+    let d = null;
+    try { d = JSON.parse(decodeURIComponent(location.hash.slice('#/cifraclub/'.length))); } catch (e) { d = null; }
+    history.replaceState(null, '', location.pathname + location.search + '#/musicas');
+    render();
+    if (!d || typeof d.c !== 'string' || !d.c.trim()) { toast('Não deu para ler a cifra enviada. Abra a página da música no Cifra Club e tente de novo.'); return; }
+    const cc = ccClean(d.u);
+    const title = String(d.t || '').trim().slice(0, 120);
+    const k = normKey(d.k);
+    const chart = (k ? 'Tom: ' + k + '\n' : '') + String(d.c).slice(0, 40000);
+    const n = norm(title);
+    // se a música já está cadastrada (mesmo link ou mesmo nome), abre ela para trocar a cifra
+    const hit = (cc && S.songs.find((x) => x.cc && ccClean(x.cc) === cc)) || (n && S.songs.find((x) => norm(x.title) === n)) || null;
+    songForm(hit, { title, chart, cc });
   }
 
   /* ---------------- Planilhas: Excel (.xlsx), CSV ou linhas coladas ---------------- */
@@ -1171,6 +1249,7 @@
       const l = e.setlist.slice(); [l[i], l[j]] = [l[j], l[i]]; saveSetlist(e, l);
     },
     newSong: () => songForm(null),
+    ccHelp: () => ccHelp(),
     editSong: (el) => songForm(song(el.dataset.song)),
     importSongs,
     delSong: (el) => {
