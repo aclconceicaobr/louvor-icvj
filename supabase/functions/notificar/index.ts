@@ -94,7 +94,7 @@ Deno.serve(async (req) => {
     if (!token) return json(401, { error: "Entre na sua conta." });
     const { data: who } = await admin.auth.getUser(token);
     if (!who?.user) return json(401, { error: "Sessão expirada. Entre de novo." });
-    const { data: me } = await admin.from("members").select("id, name, is_leader").eq("id", who.user.id).single();
+    const { data: me } = await admin.from("members").select("*").eq("id", who.user.id).single();
     if (!me) return json(403, { error: "Você ainda não faz parte do ministério." });
     const first = String(me.name).split(" ")[0];
 
@@ -108,12 +108,16 @@ Deno.serve(async (req) => {
       if (!e) return json(404, { error: "Escala não encontrada." });
       const { data: mine } = await admin.from("assignments").select("role_key").eq("event_id", e.id).eq("member_id", me.id);
       if (!mine?.length) return json(403, { error: "Você não está nessa escala." });
-      const { data: leaders } = await admin.from("members").select("id").eq("is_leader", true).neq("id", me.id);
-      const sent = await send((leaders || []).map((l) => l.id), { title: `${first} não pode servir`, body: `${ROLE[mine[0].role_key] || mine[0].role_key} • ${e.title}, ${when(e)}. Toque para escolher substituto.`, url: `#/montar/${e.id}`, tag: `indisp-${e.id}-${me.id}` });
+      const { data: leaders } = await admin.from("members").select("*").neq("id", me.id);
+      // avisa o administrador e quem monta escala
+      const managers = (leaders || []).filter((l) => l.is_leader || l.can_schedule);
+      const sent = await send(managers.map((l) => l.id), { title: `${first} não pode servir`, body: `${ROLE[mine[0].role_key] || mine[0].role_key} • ${e.title}, ${when(e)}. Toque para escolher substituto.`, url: `#/montar/${e.id}`, tag: `indisp-${e.id}-${me.id}` });
       return json(200, { ok: true, sent });
     }
 
-    if (!me.is_leader) return json(403, { error: "Apenas líderes." });
+    const canSchedule = !!(me.is_leader || me.can_schedule);
+    if (action === "aviso" && !me.is_leader) return json(403, { error: "Apenas o administrador." });
+    if (!canSchedule) return json(403, { error: "Apenas quem monta escala." });
 
     if (action === "escalado" || action === "publicada") {
       const { data: e } = await admin.from("events").select("id, title, date, time, published").eq("id", String(body.event_id)).single();

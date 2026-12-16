@@ -44,7 +44,9 @@
     return {
       meId: session.user.id,
       leader: !!(meRow && meRow.is_leader),
-      people: members.map((m) => ({ id: m.id, name: m.name, ini: m.ini, photo: m.avatar_url || '', skills: m.skills || [], fem: m.fem, leader: m.is_leader })),
+      // pode montar escala: administrador (líder) ou quem o administrador liberou
+      sched: !!(meRow && (meRow.is_leader || meRow.can_schedule)),
+      people: members.map((m) => ({ sched: !!m.can_schedule, id: m.id, name: m.name, ini: m.ini, photo: m.avatar_url || '', skills: m.skills || [], fem: m.fem, leader: m.is_leader })),
       songs: songs.map((s) => ({ id: s.id, title: s.title, cat: s.cat, bpm: s.bpm, key: s.key, sig: s.sig, chart: s.chart, media: s.media_url || '', pref: prefOf(s.id) })),
       rep: reps.map((r) => ({ pid: r.member_id, songId: r.song_id, key: r.key, at: r.created_at })),
       events: evs,
@@ -100,7 +102,11 @@
   const repOf = (pid) => (S.rep || []).filter((r) => r.pid === pid && song(r.songId));
   const ministers = () => S.people.filter((p) => p.skills.includes('ministro') || repOf(p.id).length);
   const sings = (p) => p.skills.some((x) => x === 'vocal' || x === 'ministro');
-  const canEditRep = (pid) => pid === S.meId || S.leader;
+  // repertório do ministro: o próprio ministro, ou o administrador
+  const isMinister = (p) => !!p && p.skills.includes('ministro');
+  const canEditRep = (pid) => S.leader || (pid === S.meId && isMinister(me()));
+  // repertório de um culto: quem monta escala, ou o ministro escalado nele
+  const canSetlist = (e) => S.sched || (e && e.team.ministro.pid === S.meId);
   const first = (p) => (p ? p.name.split(' ')[0] : '—');
   const initials = (p) => p.ini || p.name.split(' ').filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   const roleLabel = (r, p) => (r.key === 'ministro' && p ? (p.fem ? 'Ministra' : 'Ministro') : r.label);
@@ -405,7 +411,7 @@
     }).join('');
     return `
       <header class="top big"><div class="grow"><h1>Escalas</h1><div class="sub">Próximos cultos e reuniões</div></div>
-        ${S.leader ? `<button class="iconbtn fill" data-act="newEvent" aria-label="Nova escala">${ic('plus')}</button>` : ''}</header>
+        ${S.sched ? `<button class="iconbtn fill" data-act="newEvent" aria-label="Nova escala">${ic('plus')}</button>` : ''}</header>
       <button class="card row" data-go="#/disponibilidade"><span class="ic-box">${ic('calx', 'sm')}</span><div class="grow"><div class="t">Minha disponibilidade</div><div class="s">Marque os dias em que não pode servir</div></div><span class="chev">${ic('right', 'sm')}</span></button>
       <section class="sec">${rows ? `<div class="list">${rows}</div>` : '<div class="card empty-state">Nenhuma escala futura.</div>'}</section>`;
   };
@@ -429,18 +435,20 @@
       ${e.published ? '' : '<div class="note">Rascunho: a equipe ainda não foi avisada. Publique em “Montar escala”.</div>'}
       <div class="stats"><div class="stat ok"><b>${st.ok}</b><span>confirmados</span></div><div class="stat"><b>${st.pend}</b><span>pendentes</span></div><div class="stat ${st.alert ? 'bad' : ''}"><b>${st.alert}</b><span>alerta${st.alert === 1 ? '' : 's'}</span></div></div>
       ${mine && e.published && e.team[mine].status === 'pendente' ? `<div class="btn-row"><button class="btn primary" data-act="setMine" data-ev="${e.id}" data-st="confirmado">${ic('check', 'sm')} Confirmar</button><button class="btn outline" data-act="cantGo" data-ev="${e.id}">Não posso</button></div>` : ''}
-      <section class="sec"><div class="sec-h"><h2>Equipe</h2>${S.leader ? `<a class="link" href="#/montar/${e.id}">Editar</a>` : ''}</div>
+      <section class="sec"><div class="sec-h"><h2>Equipe</h2>${S.sched ? `<a class="link" href="#/montar/${e.id}">Editar</a>` : ''}</div>
         ${team ? `<div class="list">${team}</div>` : '<div class="card empty-state">Ninguém escalado ainda.</div>'}</section>
-      <section class="sec"><div class="sec-h"><h2>Repertório</h2><span class="link">${e.setlist.length} música${e.setlist.length === 1 ? '' : 's'}</span></div>
+      <section class="sec"><div class="sec-h"><h2>Repertório</h2>${canSetlist(e) ? `<a class="link" href="#/montar/${e.id}">${e.setlist.length ? 'Editar' : '+ Adicionar'}</a>` : `<span class="link">${e.setlist.length} música${e.setlist.length === 1 ? '' : 's'}</span>`}</div>
         ${reps ? `<div class="list">${reps}</div>` : '<div class="card empty-state">Repertório ainda não definido.</div>'}</section>
       ${e.setlist.length ? `<button class="btn ghost block" data-go="#/palco/${e.setlist[0].songId}/${enc(e.setlist[0].key)}/${e.id}">${ic('expand', 'sm')} Abrir repertório no modo palco</button>` : ''}
       <button class="btn whats block" data-go="#/compartilhar/${e.id}">${ic('chat', 'sm')} Compartilhar no WhatsApp</button>`;
   };
 
   views.montar = (id) => {
-    const evs = upcoming();
+    // quem monta escala vê tudo; o ministro do culto só mexe no repertório
+    const evs = S.sched ? upcoming() : upcoming().filter(canSetlist);
     const e = event(id) || evs[0];
-    if (!e) return notFound();
+    if (!e || !canSetlist(e)) return notFound();
+    const full = S.sched;
     const al = alerts(e);
     const alertHtml = al.map((a) => {
       const p = person(a.pid);
@@ -451,9 +459,9 @@
     const rows = ROLES.map((r) => {
       const slot = e.team[r.key];
       const p = person(slot.pid);
-      if (!p) return `<button class="row empty" data-act="pick" data-ev="${e.id}" data-role="${r.key}"><span class="avatar" style="background:transparent;border:1.5px dashed var(--accent)">${ic('plus', 'sm')}</span><div class="grow"><div class="eyebrow">${esc(r.label)}</div><div class="t" style="color:var(--brand)">Escolher pessoa</div></div></button>`;
+      if (!p) return `<button class="row empty" ${full ? `data-act="pick" data-ev="${e.id}" data-role="${r.key}"` : 'disabled'}><span class="avatar" style="background:transparent;border:1.5px dashed var(--accent)">${ic('plus', 'sm')}</span><div class="grow"><div class="eyebrow">${esc(r.label)}</div><div class="t" style="color:var(--brand)">Escolher pessoa</div></div></button>`;
       const bad = slot.status === 'indisponivel' || isUnavail(p.id, e.date);
-      return `<button class="row ${bad ? 'warn' : ''}" data-act="pick" data-ev="${e.id}" data-role="${r.key}">${avatar(p)}<div class="grow"><div class="eyebrow">${esc(r.label)}</div><div class="t">${esc(p.name)}</div></div>${bad ? pill('indisponivel') : `<span class="count">${monthCount(p.id, e.date)}× no mês</span>`}</button>`;
+      return `<button class="row ${bad ? 'warn' : ''}" ${full ? `data-act="pick" data-ev="${e.id}" data-role="${r.key}"` : 'disabled'}>${avatar(p)}<div class="grow"><div class="eyebrow">${esc(r.label)}</div><div class="t">${esc(p.name)}</div></div>${bad ? pill('indisponivel') : `<span class="count">${monthCount(p.id, e.date)}× no mês</span>`}</button>`;
     }).join('');
     const reps = e.setlist.map((x, i) => {
       const s = song(x.songId);
@@ -461,14 +469,15 @@
     }).join('');
     const opts = evs.map((x) => `<option value="${x.id}" ${x.id === e.id ? 'selected' : ''}>${esc(x.title)} · ${fmtNum(x.date)} ${x.time}</option>`).join('');
     return `
-      <header class="top">${back('#/escala/' + e.id)}<div class="grow"><h1>Montar escala</h1></div><span class="tag">Líder</span></header>
+      <header class="top">${back('#/escala/' + e.id)}<div class="grow"><h1>${full ? 'Montar escala' : 'Repertório do culto'}</h1></div>${full ? '' : '<span class="tag">Ministro</span>'}</header>
       <div class="card select-card"><div class="grow"><div class="lbl">Culto</div><div class="t" style="font-weight:600">${esc(e.title)}</div><div class="s" style="font-size:13px;color:var(--muted)">${fmtShort(e.date)} • ${e.time}</div></div>${ic('down')}
         <select id="pick-event" aria-label="Escolher culto" data-act-change="switchEvent">${opts}</select></div>
-      ${alertHtml}
+      ${full ? alertHtml : ''}
       <section class="sec"><div class="sec-h"><h2>Funções</h2><span class="link">${filled(e)} de ${ROLES.length} preenchidas</span></div><div class="rows-sep">${rows}</div></section>
       <section class="sec"><div class="sec-h"><h2>Repertório</h2><button class="link" data-act="addSong" data-ev="${e.id}">+ Adicionar</button></div>
         ${reps ? `<div class="list">${reps}</div>` : `<button class="card empty-state" data-act="addSong" data-ev="${e.id}">Nenhuma música ainda. Toque para adicionar.</button>`}</section>
-      <div class="btn-row"><button class="btn outline" data-act="draft" data-ev="${e.id}">Rascunho</button><button class="btn primary" data-act="publish" data-ev="${e.id}">${ic('bell', 'sm')} Publicar e avisar</button></div>`;
+      ${full ? '' : '<p class="fine">A equipe deste culto é definida por quem monta a escala.</p>'}
+      ${!full ? '' : `<div class="btn-row"><button class="btn outline" data-act="draft" data-ev="${e.id}">Rascunho</button><button class="btn primary" data-act="publish" data-ev="${e.id}">${ic('bell', 'sm')} Publicar e avisar</button></div>`}`;
   };
 
   let calCursor = null;
@@ -710,7 +719,7 @@
       <div class="list">
         <button class="row" data-go="#/disponibilidade"><div class="grow"><div class="t" style="font-weight:500">Minha disponibilidade</div></div><span class="chev">${ic('right', 'sm')}</span></button>
         ${sings(u) || repOf(u.id).length ? `<button class="row" data-go="#/repertorio/${u.id}"><div class="grow"><div class="t" style="font-weight:500">Meu repertório</div><div class="s">${repOf(u.id).length} música${repOf(u.id).length === 1 ? '' : 's'}</div></div><span class="chev">${ic('right', 'sm')}</span></button>` : ''}
-        ${S.leader ? `<a class="row" href="painel/" target="_blank" rel="noopener"><div class="grow"><div class="t" style="font-weight:500">Painel web (no computador)</div><div class="s">Grade de escalas, importar músicas, avisos e equipe</div></div><span class="chev">${ic('right', 'sm')}</span></a>` : ''}
+        ${S.sched ? `<a class="row" href="painel/" target="_blank" rel="noopener"><div class="grow"><div class="t" style="font-weight:500">Painel web (no computador)</div><div class="s">Grade de escalas, importar músicas, avisos e equipe</div></div><span class="chev">${ic('right', 'sm')}</span></a>` : ''}
         ${S.leader ? `<button class="row" data-go="#/equipe"><div class="grow"><div class="t" style="font-weight:500">Equipe e convites</div><div class="s">${S.people.length} membro${S.people.length === 1 ? '' : 's'}</div></div><span class="chev">${ic('right', 'sm')}</span></button>` : ''}
         <button class="row" data-act="pushToggle"><div class="grow"><div class="t" style="font-weight:500">Notificações</div><div class="s">${pushOn() ? 'Ativadas neste aparelho' : pushState() === 'denied' ? 'Bloqueadas nas configurações do celular' : 'Escala, trocas, avisos e lembrete do culto'}</div></div><label class="switch" style="pointer-events:none"><input type="checkbox" tabindex="-1" ${pushOn() ? 'checked' : ''}><span></span></label></button>
         <div class="row" style="flex-wrap:wrap;gap:10px"><div class="grow"><div class="t" style="font-weight:500">Aparência</div><div class="s">Modo verde deixa o app todo no verde da igreja</div></div>
@@ -955,10 +964,10 @@
   A.eventMenu = (el) => {
     const e = event(el.dataset.ev);
     sheet(`<h3>${esc(e.title)}</h3><div class="sub">${fmtLong(e.date)} • ${e.time}</div><div class="list">
-      ${S.leader ? `<button class="row" data-go="#/montar/${e.id}">${ic('edit', 'sm')}<div class="grow t">Montar escala</div></button>` : ''}
+      ${S.sched ? `<button class="row" data-go="#/montar/${e.id}">${ic('edit', 'sm')}<div class="grow t">Montar escala</div></button>` : ''}
       ${e.setlist.length ? `<button class="row" data-go="#/palco/${e.setlist[0].songId}/${enc(e.setlist[0].key)}/${e.id}">${ic('expand', 'sm')}<div class="grow t">Modo palco</div></button>` : ''}
       <button class="row" data-go="#/compartilhar/${e.id}">${ic('chat', 'sm')}<div class="grow t">Compartilhar no WhatsApp</div></button>
-      ${S.leader ? `<button class="row" data-act="delEvent" data-ev="${e.id}" style="color:var(--danger)">${ic('trash', 'sm')}<div class="grow t">Excluir escala</div></button>` : ''}</div>`);
+      ${S.sched ? `<button class="row" data-act="delEvent" data-ev="${e.id}" style="color:var(--danger)">${ic('trash', 'sm')}<div class="grow t">Excluir escala</div></button>` : ''}</div>`);
   };
   A.delEvent = (el) => {
     const e = event(el.dataset.ev);
@@ -1020,7 +1029,13 @@
       }
     }, pid ? `${first(person(pid))} escalado(a) em ${roleDef(rk).label.toLowerCase()}.` : null).then((ok) => { if (ok && pid && e.published) notify('escalado', { event_id: e.id, member_id: pid }); });
   };
-  const saveSetlist = (e, list, msg) => act(() => sb.from('events').update({ setlist: list }).eq('id', e.id), msg);
+  // repertório do culto pela função set_setlist do banco (deixa o ministro do culto mexer); se ela ainda não existir, grava direto
+  const writeSetlist = async (id, list) => {
+    const r = await sb.rpc('set_setlist', { p_event: id, p_setlist: list });
+    if (r.error && /set_setlist|function|schema cache/i.test(r.error.message || '') && r.error.code !== 'P0001') return sb.from('events').update({ setlist: list }).eq('id', id);
+    return r;
+  };
+  const saveSetlist = (e, list, msg) => act(() => writeSetlist(e.id, list), msg);
   A.addSong = (el) => {
     const e = event(el.dataset.ev);
     if (!S.songs.length) { toast('Cadastre uma música primeiro, na aba Músicas.'); return; }
@@ -1347,12 +1362,17 @@
     sheet(`<div class="row" style="padding:0">${avatar(p)}<div class="grow"><h3>${esc(p.name)}</h3><div class="s" style="color:var(--muted);font-size:13px" id="mb-email"></div></div></div>
       <div class="field"><label>Funções</label><div class="chips" style="flex-wrap:wrap" id="mb-skills">${chips}</div></div>
       <button class="btn primary block" id="mb-save">Salvar funções</button>
-      <div class="list"><div class="row"><div class="grow"><div class="t" style="font-weight:500">Líder</div><div class="s">Monta escalas, publica avisos, convida pessoas</div></div><label class="switch"><input type="checkbox" id="mb-leader" ${p.leader ? 'checked' : ''}><span></span></label></div></div>
+      <div class="list"><div class="row"><div class="grow"><div class="t" style="font-weight:500">Administrador (líder)</div><div class="s">Faz tudo: escalas, avisos, equipe e repertório de qualquer ministro</div></div><label class="switch"><input type="checkbox" id="mb-leader" ${p.leader ? 'checked' : ''}><span></span></label></div>
+        <div class="row"><div class="grow"><div class="t" style="font-weight:500">Pode montar escala</div><div class="s">Cria cultos, escala a equipe e publica</div></div><label class="switch"><input type="checkbox" id="mb-sched" ${p.sched || p.leader ? 'checked' : ''} ${p.leader ? 'disabled' : ''}><span></span></label></div></div>
       ${p.id !== S.meId ? `<div class="btn-row"><button class="btn ghost" id="mb-pw">Senha temporária</button><button class="btn ghost" id="mb-rm" style="color:var(--danger)">Remover</button></div><div id="mb-out"></div>` : ''}`, (sh) => {
       callConta({ action: 'email', member_id: p.id }).then((d) => { const e = sh.querySelector('#mb-email'); if (e) e.textContent = d.email || ''; }).catch(() => {});
       sh.querySelector('#mb-save').addEventListener('click', () => {
         const skills = Array.from(sh.querySelectorAll('#mb-skills .chip.on')).map((c) => c.dataset.skill);
         closeSheet(); act(() => sb.from('members').update({ skills }).eq('id', p.id), 'Funções salvas.');
+      });
+      sh.querySelector('#mb-sched').addEventListener('change', (ev) => {
+        const v = ev.target.checked;
+        closeSheet(); act(() => sb.from('members').update({ can_schedule: v }).eq('id', p.id), v ? `${first(p)} agora pode montar escala.` : `${first(p)} não monta mais escala.`);
       });
       sh.querySelector('#mb-leader').addEventListener('change', (ev) => {
         const v = ev.target.checked;
